@@ -6,7 +6,7 @@ import { usePainter } from '@/components/painter';
 import { Badge, Button, ErrorState, Field, Input, Sheet, Spinner, toast } from '@/components/ui';
 import { api, ApiError, imageSrc, useApi } from '@/lib/api';
 import { num } from '@/lib/format';
-import { useLang, useT, useTx } from '@/lib/i18n';
+import { useT, useTx } from '@/lib/i18n';
 import { CATEGORY_ICON, type StoreItem } from '@/lib/types';
 
 const CART_KEY = 'orion_cart';
@@ -34,7 +34,6 @@ function ItemImage({ item, className }: { item: StoreItem; className: string }) 
 export default function StorePage() {
   const t = useT();
   const tr = useTx();
-  const { lang } = useLang();
   const { me, reload: reloadMe } = usePainter();
   const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
@@ -107,7 +106,7 @@ export default function StorePage() {
                 <div className="flex flex-1 flex-col p-3">
                   <div className="line-clamp-2 text-sm font-semibold text-navy">{p.name}</div>
                   {p.rating != null && <div className="mt-0.5 text-xs text-amber-600">★ {p.rating}</div>}
-                  <div className="mt-auto pt-2 font-mono font-extrabold text-amber-brand">{num(p.pointsPrice, lang)} <span className="text-xs">{t('common.pts')}</span></div>
+                  <div className="mt-auto pt-2 font-mono font-extrabold text-amber-brand">{num(p.pointsPrice)} <span className="text-xs">{t('common.pts')}</span></div>
                   {p.inStock && p.stock <= 5 && <div className="text-[11px] font-semibold text-bad">{t('store.onlyLeft', { n: p.stock })}</div>}
                 </div>
               </button>
@@ -118,7 +117,7 @@ export default function StorePage() {
 
       {count > 0 && (
         <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-lg px-4">
-          <Button block onClick={() => setCartOpen(true)} className="shadow-xl">🛒 {t('store.viewCart', { n: count, pts: num(total, lang) })}</Button>
+          <Button block onClick={() => setCartOpen(true)} className="shadow-xl">🛒 {t('store.viewCart', { n: count, pts: num(total) })}</Button>
         </div>
       )}
 
@@ -130,14 +129,14 @@ export default function StorePage() {
               <Button className="flex-1" onClick={() => { setDetail(null); setCartOpen(true); }}>{t('store.cart')} →</Button>
             </div>
           ) : (
-            <Button block onClick={() => setQty(detail.id, 1)}>{t('store.addToCart')} · {num(detail.pointsPrice, lang)} {t('common.pts')}</Button>
+            <Button block onClick={() => setQty(detail.id, 1)}>{t('store.addToCart')} · {num(detail.pointsPrice)} {t('common.pts')}</Button>
           )
         ) : <Button block disabled>{t('store.outOfStock')}</Button>)}>
         {detail && (
           <div className="space-y-3">
             <ItemImage item={detail} className="aspect-[4/3] w-full rounded-2xl" />
             <div className="flex items-center justify-between">
-              <span className="font-mono text-2xl font-extrabold text-amber-brand">{num(detail.pointsPrice, lang)} {t('common.pts')}</span>
+              <span className="font-mono text-2xl font-extrabold text-amber-brand">{num(detail.pointsPrice)} {t('common.pts')}</span>
               {detail.rating != null && <span className="text-sm font-semibold text-amber-600">★ {detail.rating}</span>}
             </div>
             <div className="text-xs font-semibold text-slate-500">{tr(`cat.${detail.category}`, detail.category)}</div>
@@ -159,7 +158,7 @@ export default function StorePage() {
       {me && (
         <CartSheet open={cartOpen} onClose={() => setCartOpen(false)} lines={lines} total={total} balance={me.painter.rewardPoints}
           setQty={setQty} defaults={{ name: me.painter.name, phone: me.painter.phone, address: me.painter.address ?? '', pincode: me.painter.pincode ?? '' }}
-          onOrdered={(no, pts) => { update({}); setCartOpen(false); reloadMe(); reload(); toast(t('store.ordered', { no, pts: num(pts, lang) })); }}
+          onOrdered={(no, pts) => { update({}); setCartOpen(false); reloadMe(); reload(); toast(t('store.ordered', { no, pts: num(pts) })); }}
           onUnavailable={() => { reload(); toast(t('store.unavailable'), 'bad'); }} />
       )}
     </div>
@@ -182,7 +181,6 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
   onOrdered: (orderNumber: string, points: number) => void; onUnavailable: () => void;
 }) {
   const t = useT();
-  const { lang } = useLang();
   const [f, setF] = useState(defaults);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -210,7 +208,7 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
         for (const it of (ae.details as { items: { productId: string; stock?: number }[] }).items) setQty(it.productId, it.stock ?? 0);
         onUnavailable();
       }
-      setError(ae.code === 'offline' ? t('common.offline') : ae.code === 'insufficient_points' ? t('store.short', { n: num((ae.details as { shortfall: number }).shortfall, lang) }) : ae.message);
+      setError(ae.code === 'offline' ? t('common.offline') : ae.code === 'insufficient_points' ? t('store.short', { n: num((ae.details as { shortfall: number }).shortfall) }) : ae.message);
     } finally {
       setBusy(false);
     }
@@ -218,7 +216,7 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
 
   return (
     <Sheet open={open} onClose={onClose} title={t('store.cart')} footer={
-      <Button block type="submit" form="checkout" disabled={!canOrder}>{busy ? t('store.placing') : t('store.placeOrder', { pts: num(total, lang) })}</Button>
+      <Button block type="submit" form="checkout" disabled={!canOrder}>{busy ? t('store.placing') : t('store.placeOrder', { pts: num(total) })}</Button>
     }>
       {lines.length === 0 ? <p className="py-8 text-center text-slate-500">{t('store.cartEmpty')}</p> : (
         <form id="checkout" onSubmit={submit} className="space-y-4">
@@ -228,7 +226,7 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
                 <ItemImage item={item} className="h-14 w-14 shrink-0 rounded-xl" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-navy">{item.name}</div>
-                  <div className="font-mono text-sm text-amber-brand">{num(item.pointsPrice * qty, lang)} {t('common.pts')}</div>
+                  <div className="font-mono text-sm text-amber-brand">{num(item.pointsPrice * qty)} {t('common.pts')}</div>
                 </div>
                 <Stepper qty={qty} max={Math.min(item.stock, 20)} onChange={(n) => setQty(item.id, n)} />
               </li>
@@ -236,11 +234,11 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
           </ul>
 
           <dl className="space-y-1 rounded-2xl bg-slate-50 p-3 font-mono text-sm">
-            <div className="flex justify-between"><dt className="font-sans text-slate-600">{t('store.total')}</dt><dd className="font-bold">{num(total, lang)}</dd></div>
-            <div className="flex justify-between"><dt className="font-sans text-slate-600">{t('store.yourBalance')}</dt><dd>{num(balance, lang)}</dd></div>
+            <div className="flex justify-between"><dt className="font-sans text-slate-600">{t('store.total')}</dt><dd className="font-bold">{num(total)}</dd></div>
+            <div className="flex justify-between"><dt className="font-sans text-slate-600">{t('store.yourBalance')}</dt><dd>{num(balance)}</dd></div>
             <div className={`flex justify-between border-t border-slate-200 pt-1 ${short ? 'text-bad' : 'text-emerald-700'}`}>
-              <dt className="font-sans font-semibold">{short ? t('store.short', { n: num(short, lang) }) : t('store.after')}</dt>
-              <dd className="font-bold">{short ? '' : num(balance - total, lang)}</dd>
+              <dt className="font-sans font-semibold">{short ? t('store.short', { n: num(short) }) : t('store.after')}</dt>
+              <dd className="font-bold">{short ? '' : num(balance - total)}</dd>
             </div>
           </dl>
 

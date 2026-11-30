@@ -5,7 +5,7 @@ import { TxRow } from '@/components/TxRow';
 import { Button, Card, ErrorState, Spinner } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { num } from '@/lib/format';
-import { useLang, useT, type Key } from '@/lib/i18n';
+import { useT, type Key } from '@/lib/i18n';
 import type { WalletTx } from '@/lib/types';
 
 type Filter = 'all' | 'earned' | 'store' | 'kawach';
@@ -17,7 +17,6 @@ interface WalletResponse {
 
 export default function WalletPage() {
   const t = useT();
-  const { lang } = useLang();
   const [filter, setFilter] = useState<Filter>('all');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<WalletResponse | null>(null);
@@ -52,13 +51,13 @@ export default function WalletPage() {
       <h1 className="text-xl font-extrabold text-navy">{t('wallet.title')}</h1>
       <section className="rounded-3xl bg-navy p-5 text-center text-white">
         <div className="text-sm text-white/70">{t('home.balance')}</div>
-        <div className="font-mono text-4xl font-extrabold text-mango">{num(s.balance, lang)} <span className="text-lg">{t('common.pts')}</span></div>
+        <div className="font-mono text-4xl font-extrabold text-mango">{num(s.balance)} <span className="text-lg">{t('common.pts')}</span></div>
       </section>
       <div className="grid grid-cols-2 gap-2">
         {tiles.map(([k, v, c]) => (
           <Card key={k} className="p-3">
             <div className="text-xs font-semibold text-slate-500">{t(k)}</div>
-            <div className={`font-mono text-xl font-bold ${c}`}>{num(v, lang)}</div>
+            <div className={`font-mono text-xl font-bold ${c}`}>{num(v)}</div>
           </Card>
         ))}
       </div>

@@ -1,10 +1,8 @@
 import type { Metadata, Viewport } from 'next';
-import { JetBrains_Mono, Noto_Sans_Devanagari, Plus_Jakarta_Sans } from 'next/font/google';
-import { I18nProvider } from '@/lib/i18n';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({ variable: '--font-jakarta', subsets: ['latin'] });
-const deva = Noto_Sans_Devanagari({ variable: '--font-deva', subsets: ['devanagari'], weight: ['400', '500', '600', '700'] });
 const jetbrains = JetBrains_Mono({ variable: '--font-jetbrains', subsets: ['latin'] });
 
 export const metadata: Metadata = {
@@ -24,9 +22,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="hi" className={`${jakarta.variable} ${deva.variable} ${jetbrains.variable} h-full antialiased`}>
-      <body className="min-h-full font-sans text-[15px]">
-        <I18nProvider>{children}</I18nProvider>
+    <html lang="en" className={`${jakarta.variable} ${jetbrains.variable} h-full antialiased`}>
+      <body className="min-h-full bg-slate-200 font-sans text-[15px]">
+        {children}
       </body>
     </html>
   );

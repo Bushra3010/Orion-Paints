@@ -5,7 +5,7 @@ import { usePainter } from '@/components/painter';
 import { Badge, Button, Card, ErrorState, Field, Input, Sheet, Spinner, toast } from '@/components/ui';
 import { api, ApiError, useApi } from '@/lib/api';
 import { date, inr, num } from '@/lib/format';
-import { useLang, useT, useTx } from '@/lib/i18n';
+import { useT, useTx } from '@/lib/i18n';
 import type { KawachPolicy, KawachView } from '@/lib/types';
 
 /**
@@ -15,7 +15,6 @@ import type { KawachPolicy, KawachView } from '@/lib/types';
 export default function KawachPage() {
   const t = useT();
   const tr = useTx();
-  const { lang } = useLang();
   const { me, reload: reloadMe } = usePainter();
   const { data: k, error, reload, setData } = useApi<KawachView>('/painter/kawach');
   const [applying, setApplying] = useState(false);
@@ -58,7 +57,7 @@ export default function KawachPage() {
         <Card className="flex items-center justify-between gap-3 p-4">
           <div>
             <div className="font-semibold text-navy">{t('kawach.autoRenew')}</div>
-            <div className="text-xs text-slate-500">{t('kawach.autoRenewHint', { cost: num(cost, lang) })}</div>
+            <div className="text-xs text-slate-500">{t('kawach.autoRenewHint', { cost: num(cost) })}</div>
           </div>
           <button role="switch" aria-checked={k.policy.autoRenew} aria-label={t('kawach.autoRenew')} onClick={() => toggleAutoRenew(!k.policy!.autoRenew)}
             className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${k.policy.autoRenew ? 'bg-ok' : 'bg-slate-300'}`}>
@@ -73,8 +72,8 @@ export default function KawachPage() {
         <section className="rounded-3xl bg-navy p-5 text-white">
           <div className="text-5xl" aria-hidden>🛡️</div>
           <div className="mt-2 text-sm font-semibold text-white/70">{t('kawach.coverage')}</div>
-          <div className="font-mono text-3xl font-extrabold text-mango">{inr(k.settings.coverageAmount, lang)}</div>
-          <div className="mt-1 text-white/80">{t('kawach.cost', { cost: num(cost, lang) })}</div>
+          <div className="font-mono text-3xl font-extrabold text-mango">{inr(k.settings.coverageAmount)}</div>
+          <div className="mt-1 text-white/80">{t('kawach.cost', { cost: num(cost) })}</div>
           <div className="mt-3"><Badge tone="warn">{t('kawach.state.not_enrolled')}</Badge></div>
         </section>
       )}
@@ -87,17 +86,17 @@ export default function KawachPage() {
         <Card className="space-y-3 p-4">
           {k.shortfall > 0 && (
             <div>
-              <div className="font-bold text-bad">{t('kawach.shortTitle', { n: num(k.shortfall, lang) })}</div>
+              <div className="font-bold text-bad">{t('kawach.shortTitle', { n: num(k.shortfall) })}</div>
               <div className="mt-2 h-3 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={cost} aria-valuenow={k.balance}>
                 <div className="h-full rounded-full bg-amber-brand" style={{ width: `${Math.min(100, (k.balance / cost) * 100)}%` }} />
               </div>
-              <div className="mt-1 text-xs text-slate-500">{t('kawach.progress', { have: num(k.balance, lang), cost: num(cost, lang) })}</div>
-              {k.bucketsNeeded > 0 && <p className="mt-2 text-sm text-slate-700">🪣 {t('kawach.shortBuckets', { n: num(k.bucketsNeeded, lang) })}</p>}
+              <div className="mt-1 text-xs text-slate-500">{t('kawach.progress', { have: num(k.balance), cost: num(cost) })}</div>
+              {k.bucketsNeeded > 0 && <p className="mt-2 text-sm text-slate-700">🪣 {t('kawach.shortBuckets', { n: num(k.bucketsNeeded) })}</p>}
             </div>
           )}
           {hardBlock && <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">{tr(`kawach.blocked.${hardBlock.code}`, hardBlock.message)}</p>}
           <Button block disabled={!k.canApply} onClick={() => setApplying(true)}>
-            🛡️ {renewing ? t('kawach.renew', { cost: num(cost, lang) }) : t('kawach.enroll', { cost: num(cost, lang) })}
+            🛡️ {renewing ? t('kawach.renew', { cost: num(cost) }) : t('kawach.enroll', { cost: num(cost) })}
           </Button>
         </Card>
       )}
@@ -111,14 +110,13 @@ export default function KawachPage() {
       </Card>
 
       <ApplySheet open={applying} onClose={() => setApplying(false)} cost={cost} nominee={k.savedNominee}
-        onDone={(view) => { setApplying(false); setData(view); reloadMe(); toast(t('kawach.applied', { cost: num(cost, lang) })); }} />
+        onDone={(view) => { setApplying(false); setData(view); reloadMe(); toast(t('kawach.applied', { cost: num(cost) })); }} />
     </div>
   );
 }
 
 function ProtectionCard({ policy, state, daysLeft, helpline, name }: { policy: KawachPolicy; state: string; daysLeft: number | null; helpline: string; name: string }) {
   const t = useT();
-  const { lang } = useLang();
   const expired = state === 'expired';
   const tone = expired ? 'from-slate-600 to-slate-800' : state === 'warning' ? 'from-amber-600 to-amber-800' : 'from-emerald-600 to-teal-800';
   const label = state === 'active' ? t('kawach.state.active')
@@ -133,12 +131,12 @@ function ProtectionCard({ policy, state, daysLeft, helpline, name }: { policy: K
         <span className="rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold">{expired ? '✕' : '✓'} {label}</span>
       </div>
       <div className="mt-3 text-lg font-bold">{name}</div>
-      <div className="mt-1 font-mono text-3xl font-extrabold">{inr(policy.coverageAmount, lang)}</div>
+      <div className="mt-1 font-mono text-3xl font-extrabold">{inr(policy.coverageAmount)}</div>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div><dt className="text-[11px] text-white/70">{t('kawach.member')}</dt><dd className="font-mono font-semibold">{policy.cardMemberId}</dd></div>
         <div><dt className="text-[11px] text-white/70">{t('kawach.policy')}</dt><dd className="break-all font-mono font-semibold">{policy.policyNumber}</dd></div>
-        <div><dt className="text-[11px] text-white/70">{t('kawach.start')}</dt><dd className="font-semibold">{date(policy.issuedDate, lang)}</dd></div>
-        <div><dt className="text-[11px] text-white/70">{t('kawach.renewal')}</dt><dd className="font-semibold">{date(policy.expiryDate, lang)}</dd></div>
+        <div><dt className="text-[11px] text-white/70">{t('kawach.start')}</dt><dd className="font-semibold">{date(policy.issuedDate)}</dd></div>
+        <div><dt className="text-[11px] text-white/70">{t('kawach.renewal')}</dt><dd className="font-semibold">{date(policy.expiryDate)}</dd></div>
         <div className="col-span-2"><dt className="text-[11px] text-white/70">{t('kawach.nominee')}</dt><dd className="font-semibold">{policy.nominee?.name} ({policy.nominee?.relation})</dd></div>
       </dl>
       <div className="mt-3 border-t border-white/20 pt-2 text-xs text-white/80">{t('kawach.helpline')}: <b className="font-mono">{helpline}</b></div>
@@ -148,7 +146,6 @@ function ProtectionCard({ policy, state, daysLeft, helpline, name }: { policy: K
 
 function Tracker({ app }: { app: KawachPolicy }) {
   const t = useT();
-  const { lang } = useLang();
   const steps = [
     { label: t('kawach.tracker.applied'), done: true, at: app.requestDate },
     { label: t('kawach.tracker.forwarded'), done: app.status === 'submitted_to_insurer', at: app.forwardedDate },
@@ -166,7 +163,7 @@ function Tracker({ app }: { app: KawachPolicy }) {
             </div>
             <div className="pb-2">
               <div className={s.done ? 'font-semibold text-navy' : 'text-slate-500'}>{s.label}</div>
-              {s.done && s.at && <div className="text-xs text-slate-500">{date(s.at, lang)}</div>}
+              {s.done && s.at && <div className="text-xs text-slate-500">{date(s.at)}</div>}
             </div>
           </li>
         ))}
@@ -180,7 +177,6 @@ function ApplySheet({ open, onClose, cost, nominee, onDone }: {
   open: boolean; onClose: () => void; cost: number; nominee: { name: string; relation: string; phone: string } | null; onDone: (v: KawachView) => void;
 }) {
   const t = useT();
-  const { lang } = useLang();
   const [f, setF] = useState({ name: nominee?.name ?? '', relation: nominee?.relation ?? '', phone: nominee?.phone ?? '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -203,7 +199,7 @@ function ApplySheet({ open, onClose, cost, nominee, onDone }: {
 
   return (
     <Sheet open={open} onClose={onClose} title={t('kawach.nomineeTitle')} footer={
-      <Button block type="submit" form="kawach-apply" disabled={busy}>{t('kawach.confirm', { cost: num(cost, lang) })}</Button>
+      <Button block type="submit" form="kawach-apply" disabled={busy}>{t('kawach.confirm', { cost: num(cost) })}</Button>
     }>
       <form id="kawach-apply" onSubmit={submit} className="space-y-3">
         <Field label={t('kawach.nomineeName')}><Input required minLength={2} value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} /></Field>

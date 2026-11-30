@@ -6,7 +6,7 @@ import { TxRow } from '@/components/TxRow';
 import { Badge, Button, Card, ErrorState, Spinner } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { inr } from '@/lib/format';
-import { useLang, useT, useTx } from '@/lib/i18n';
+import { useT, useTx } from '@/lib/i18n';
 import type { WalletTx } from '@/lib/types';
 
 interface Item extends WalletTx {
@@ -19,7 +19,6 @@ interface Item extends WalletTx {
 export default function ActivityPage() {
   const t = useT();
   const tr = useTx();
-  const { lang } = useLang();
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<Item[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -52,7 +51,7 @@ export default function ActivityPage() {
                   <div className="mt-1 space-y-0.5 text-xs text-slate-600">
                     <div className="font-semibold">{it.scan.product} {it.scan.packSize}</div>
                     <div>{t('activity.at', { dealer: it.scan.dealerName })} · {t('activity.batch')} <span className="font-mono">{it.scan.batchNumber}</span></div>
-                    <div>{t('activity.cashPaid')}: <b className="font-mono">{inr(it.scan.cashPaid, lang)}</b></div>
+                    <div>{t('activity.cashPaid')}: <b className="font-mono">{inr(it.scan.cashPaid)}</b></div>
                   </div>
                 ) : it.storeOrder ? (
                   <Link href="/store/orders" className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-brand">

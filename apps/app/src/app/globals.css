@@ -10,7 +10,7 @@
   --color-ok: #10b981;
   --color-bad: #f43f5e;
   --color-warn: #f59e0b;
-  --font-sans: var(--font-jakarta), var(--font-deva);
+  --font-sans: var(--font-jakarta);
   --font-mono: var(--font-jetbrains);
 }
 

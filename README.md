@@ -6,7 +6,7 @@ Monorepo for the platform described in the PRD (v1.0).
 | :--- | :--- | :--- |
 | `apps/api` | Node.js 20 + Express 5 + TypeScript REST API on PostgreSQL 16 | Phases 1–3 done |
 | `apps/admin` | HQ Admin web portal — Next.js 16 (App Router) + Tailwind 4 | Phases 1–3 screens done |
-| `apps/app` | Unified mobile app (installable PWA, EN / हिंदी) — Next.js 16 + Tailwind 4 | Painter mode done (Phase 3); Dealer mode next |
+| `apps/app` | Unified mobile app (installable PWA, English) — Next.js 16 + Tailwind 4 | Painter mode done (Phase 3); Dealer mode next |
 
 ## Run the API locally
 
@@ -20,7 +20,7 @@ npm run seed        # demo catalogue, 2 dealers, 3 painters, and a Super Admin (
 npm run seed:demo   # optional: 7 more dealers, 12 months of orders, scans, Life Store catalogue, reward orders, Kawach applications
 npm run dev:api     # http://localhost:3000/api/v1/health
 npm run dev:admin   # http://localhost:3001  (sign in with the seeded Super Admin)
-npm run dev:app     # http://localhost:3002  painter app — sign in with a painter's mobile, e.g. 9000000011
+npm run dev:app     # http://localhost:3002  painter app — in development the login screen lists tap-to-sign-in demo painters
 npm test            # 53 API tests on a throwaway PostgreSQL 16 (double-scan, credit-limit and checkout races, CSV = Tally XML)
 ```
 
@@ -87,8 +87,9 @@ The overview's quick-jump cards now show open factory / Life Store orders and Ka
 
 ## Painter app (Phase 3, `apps/app`)
 
-Mobile-first web app with a bottom navigation bar and an **EN / हिंदी** switch (Hindi by default; the choice is
-saved on the device and on the painter's profile). One login screen (mobile + OTP) serves both roles: a painter
+Mobile-first web app with a bottom navigation bar, in English only for now (all strings live in
+`src/lib/i18n.ts`, so another language can be added later in one file). On wide screens it shows as a centred
+phone-width column. One login screen (mobile + OTP) serves both roles: a painter
 gets Painter mode, a dealer gets a placeholder until Dealer mode is built. It is installable (web manifest) so it
 can be wrapped as a TWA for the Play Store in Phase 4.
 

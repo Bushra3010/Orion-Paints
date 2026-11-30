@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, signOut } from '@/lib/api';
-import { useLang, useT, type Key } from '@/lib/i18n';
+import { signOut } from '@/lib/api';
+import { useT, type Key } from '@/lib/i18n';
 import { num } from '@/lib/format';
 import { PainterProvider, usePainter } from './painter';
-import { Button, LangSwitch, Toaster } from './ui';
+import { Button, Toaster } from './ui';
 
 const NAV: { href: string; key: Key; icon: string }[] = [
   { href: '/', key: 'nav.home', icon: '⌂' },
@@ -40,22 +40,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function PainterChrome({ children }: { children: ReactNode }) {
   const t = useT();
-  const { lang, setLang } = useLang();
   const pathname = usePathname();
   const { me } = usePainter();
-
-  // First load: adopt the language saved on the painter's profile if this device has no choice of its own.
-  useEffect(() => {
-    if (!me) return;
-    let stored: string | null = null;
-    try { stored = localStorage.getItem('orion_lang'); } catch { /* ignore */ }
-    if (!stored && me.painter.preferredLanguage !== lang) setLang(me.painter.preferredLanguage);
-  }, [me, lang, setLang]);
 
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-canvas">
+    <div className="mx-auto min-h-dvh max-w-lg bg-canvas sm:shadow-2xl">
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-navy px-4 py-2.5 text-white">
         <Link href="/" className="flex items-center gap-2">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-mango font-black text-navy">O</span>
@@ -64,10 +55,9 @@ function PainterChrome({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2">
           {me && (
             <Link href="/wallet" className="rounded-full bg-white/10 px-3 py-1.5 font-mono text-sm font-bold text-mango">
-              {num(me.painter.rewardPoints, lang)} {t('common.pts')}
+              {num(me.painter.rewardPoints)} {t('common.pts')}
             </Link>
           )}
-          <LangSwitch dark onChange={(l) => api('/painter/me', { method: 'PATCH', body: { preferredLanguage: l } }).catch(() => undefined)} />
         </div>
       </header>
 

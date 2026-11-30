@@ -6,7 +6,7 @@ import { TxRow } from '@/components/TxRow';
 import { Badge, Button, Card, Spinner } from '@/components/ui';
 import { signOut } from '@/lib/api';
 import { inr, num } from '@/lib/format';
-import { useLang, useT } from '@/lib/i18n';
+import { useT } from '@/lib/i18n';
 
 /** Monthly litres ring toward the next milestone. */
 function Ring({ progress, children }: { progress: number; children: React.ReactNode }) {
@@ -26,7 +26,6 @@ function Ring({ progress, children }: { progress: number; children: React.ReactN
 
 export default function HomePage() {
   const t = useT();
-  const { lang } = useLang();
   const { me } = usePainter();
   if (!me) return <Spinner />;
   const p = me.painter;
@@ -38,7 +37,7 @@ export default function HomePage() {
   return (
     <div className="space-y-4 p-4">
       <section>
-        <h1 className="text-xl font-extrabold text-navy">{t('home.greeting', { name: p.name.split(' ')[0] })} 🙏</h1>
+        <h1 className="text-xl font-extrabold text-navy">{t('home.greeting', { name: p.name.split(' ')[0] })}</h1>
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <Badge tone={kyc[p.kycStatus][0]}>{p.kycStatus === 'verified' ? '✓ ' : ''}{kyc[p.kycStatus][1]}</Badge>
           {p.dealer && <span className="text-sm text-slate-600">{t('home.dealer')}: <b>{p.dealer.name}</b>, {p.dealer.city}</span>}
@@ -48,18 +47,18 @@ export default function HomePage() {
       <section className="overflow-hidden rounded-3xl bg-navy p-5 text-white shadow-lg">
         <div className="text-sm font-semibold text-white/70">{t('home.balance')}</div>
         <div className="mt-1 flex items-baseline gap-2">
-          <span className="font-mono text-4xl font-extrabold text-mango">{num(p.rewardPoints, lang)}</span>
+          <span className="font-mono text-4xl font-extrabold text-mango">{num(p.rewardPoints)}</span>
           <span className="font-bold text-mango/80">{t('common.pts')}</span>
         </div>
         <p className="mt-1 text-xs text-white/60">{t('home.balanceHint')}</p>
         <div className="mt-4 grid grid-cols-2 gap-2">
           <div className="rounded-2xl bg-white/10 px-3 py-2">
             <div className="text-[11px] font-semibold text-white/60">{t('home.monthCash')}</div>
-            <div className="font-mono text-lg font-bold">{inr(m.cashEarned, lang)}</div>
+            <div className="font-mono text-lg font-bold">{inr(m.cashEarned)}</div>
           </div>
           <div className="rounded-2xl bg-white/10 px-3 py-2">
             <div className="text-[11px] font-semibold text-white/60">{t('home.lifetimeCash')}</div>
-            <div className="font-mono text-lg font-bold">{inr(p.lifetimeCashEarned, lang)}</div>
+            <div className="font-mono text-lg font-bold">{inr(p.lifetimeCashEarned)}</div>
           </div>
         </div>
         <p className="mt-2 text-[11px] text-white/50">{t('home.cashNote')}</p>
@@ -67,14 +66,14 @@ export default function HomePage() {
 
       <Card className="flex items-center gap-4 p-4">
         <Ring progress={m.milestone.progress}>
-          <div><div className="font-mono text-xl font-extrabold text-navy">{num(Math.round(m.litres), lang)}</div><div className="text-[11px] font-semibold text-slate-500">L</div></div>
+          <div><div className="font-mono text-xl font-extrabold text-navy">{num(Math.round(m.litres))}</div><div className="text-[11px] font-semibold text-slate-500">L</div></div>
         </Ring>
         <div>
           <div className="font-bold text-navy">{t('home.litres')}</div>
           <p className="mt-1 text-sm text-slate-600">
-            {m.milestone.next ? t('home.toNext', { left: num(Math.ceil(m.milestone.next - m.litres), lang), next: num(m.milestone.next, lang) }) : t('home.allMilestones')}
+            {m.milestone.next ? t('home.toNext', { left: num(Math.ceil(m.milestone.next - m.litres)), next: num(m.milestone.next) }) : t('home.allMilestones')}
           </p>
-          <p className="mt-1 text-xs text-slate-500">{t('home.scans', { n: num(m.scans, lang) })}</p>
+          <p className="mt-1 text-xs text-slate-500">{t('home.scans', { n: num(m.scans) })}</p>
         </div>
       </Card>
 

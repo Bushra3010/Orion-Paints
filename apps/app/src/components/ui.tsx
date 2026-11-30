@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
-import { useLang, useT } from '@/lib/i18n';
+import { useT } from '@/lib/i18n';
 
 type Variant = 'primary' | 'dark' | 'outline' | 'ghost' | 'danger';
 const variants: Record<Variant, string> = {
@@ -99,21 +99,6 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
         </div>
       )}
     </dialog>
-  );
-}
-
-/** EN / हिंदी switch shown in the top bar. Also saves the choice to the painter's profile. */
-export function LangSwitch({ onChange, dark }: { onChange?: (l: 'en' | 'hi') => void; dark?: boolean }) {
-  const { lang, setLang } = useLang();
-  return (
-    <div role="radiogroup" aria-label="Language / भाषा" className={`inline-flex rounded-full p-0.5 ${dark ? 'bg-white/10' : 'bg-slate-200'}`}>
-      {(['en', 'hi'] as const).map((l) => (
-        <button key={l} role="radio" aria-checked={lang === l} onClick={() => { setLang(l); onChange?.(l); }}
-          className={`min-h-9 rounded-full px-3 text-sm font-bold ${lang === l ? 'bg-mango text-navy' : dark ? 'text-white/80' : 'text-slate-600'}`}>
-          {l === 'en' ? 'EN' : 'हिंदी'}
-        </button>
-      ))}
-    </div>
   );
 }
 

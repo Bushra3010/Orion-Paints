@@ -1,6 +1,6 @@
 'use client';
 
-import { useLang, useTx } from '@/lib/i18n';
+import { useTx } from '@/lib/i18n';
 import { dateTime, num } from '@/lib/format';
 
 const ICON: Record<string, string> = {
@@ -9,7 +9,6 @@ const ICON: Record<string, string> = {
 
 /** One wallet statement line: what happened, when, and the points in or out. */
 export function TxRow({ tx, sub }: { tx: { type: string; pointsDelta: number; balanceAfter: number; description: string; createdAt: string }; sub?: React.ReactNode }) {
-  const { lang } = useLang();
   const tr = useTx();
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -18,11 +17,11 @@ export function TxRow({ tx, sub }: { tx: { type: string; pointsDelta: number; ba
         <div className="font-semibold text-navy">{tr(`tx.${tx.type}`, tx.type)}</div>
         <div className="truncate text-xs text-slate-500">{tx.description}</div>
         {sub}
-        <div className="mt-0.5 text-[11px] text-slate-400">{dateTime(tx.createdAt, lang)}</div>
+        <div className="mt-0.5 text-[11px] text-slate-400">{dateTime(tx.createdAt)}</div>
       </div>
       <div className="text-right">
-        <div className={`font-mono font-bold ${tx.pointsDelta < 0 ? 'text-bad' : 'text-emerald-600'}`}>{tx.pointsDelta > 0 ? '+' : ''}{num(tx.pointsDelta, lang)}</div>
-        <div className="font-mono text-[11px] text-slate-400">= {num(tx.balanceAfter, lang)}</div>
+        <div className={`font-mono font-bold ${tx.pointsDelta < 0 ? 'text-bad' : 'text-emerald-600'}`}>{tx.pointsDelta > 0 ? '+' : ''}{num(tx.pointsDelta)}</div>
+        <div className="font-mono text-[11px] text-slate-400">= {num(tx.balanceAfter)}</div>
       </div>
     </li>
   );
