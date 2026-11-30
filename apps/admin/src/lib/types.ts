@@ -110,6 +110,7 @@ export interface Painter {
   dealerId: string | null; dealerName: string | null; dealerCode: string | null; dealerCity: string | null;
   monthlyLitres: number; monthlyScans: number; monthlyCash: number; lastScanAt: string | null;
   kawachStatus: string | null; kawachExpiry: string | null;
+  kycDocUploaded?: boolean; kycDocUploadedAt?: string | null;
 }
 
 /** Life Store images uploaded through the API are served via the BFF; external https URLs are used as-is. */

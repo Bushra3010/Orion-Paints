@@ -3,7 +3,8 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 
-export type Module = 'dealers' | 'painters' | 'products' | 'qrBatches' | 'creditNotes' | 'orders' | 'lifeStore' | 'kawach';
+export type Module = 'dealers' | 'painters' | 'products' | 'qrBatches' | 'creditNotes' | 'orders' | 'lifeStore' | 'kawach'
+  | 'fraud' | 'analytics' | 'audit' | 'staff';
 export type Action = 'view' | 'edit' | 'approve' | 'export';
 export interface StaffUser {
   id: string;
@@ -14,6 +15,7 @@ export interface StaffUser {
   region: string;
   approval_limit: number;
   permissions: Partial<Record<Module, Partial<Record<Action, boolean>>>>;
+  must_change_password?: boolean;
 }
 
 const Ctx = createContext<StaffUser | null>(null);

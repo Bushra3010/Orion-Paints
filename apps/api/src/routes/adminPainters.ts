@@ -4,12 +4,14 @@ import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
-import { requirePermission } from '../middleware/auth.js';
+import { readStored } from '../lib/storage.js';
+import { regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
 import { REGIONS } from './adminDealers.js';
 import { movePoints } from '../services/wallet.js';
 
 /** Module 9: Painters Directory. Painters are never hard-deleted (PRD §3.3). */
 export const adminPaintersRouter = Router();
+adminPaintersRouter.param('id', regionGuard(`SELECT region FROM painters WHERE id = $1`));
 
 const TZ = config.timezone;
 const MONTH_START = `(date_trunc('month', NOW() AT TIME ZONE '${TZ}') AT TIME ZONE '${TZ}')`;
@@ -47,6 +49,7 @@ const mask = (v: string | null) => (v ? `${'•'.repeat(Math.max(0, v.length - 4
 const BASE = `
   SELECT p.id, p.name, p.phone, p.avatar_url AS "avatarUrl", p.kyc_status AS "kycStatus", p.kyc_doc_type AS "kycDocType",
          p.kyc_doc_number AS "kycDocNumber", p.kyc_rejection_reason AS "kycRejectionReason", p.kyc_verified_at AS "kycVerifiedAt",
+         (p.kyc_doc_path IS NOT NULL) AS "kycDocUploaded", p.kyc_doc_uploaded_at AS "kycDocUploadedAt",
          kv.name AS "kycVerifiedBy", p.status, p.region, p.city, p.address, p.pincode,
          p.reward_points AS "rewardPoints", p.lifetime_cash_earned AS "lifetimeCashEarned", p.preferred_language AS "preferredLanguage",
          p.nominee_name AS "nomineeName", p.nominee_relation AS "nomineeRelation", p.nominee_phone AS "nomineePhone", p.created_at AS "createdAt",
@@ -100,7 +103,8 @@ adminPaintersRouter.get('/', requirePermission('painters', 'view'), async (req, 
   if (q.status === 'all') where.push(`p.status <> 'archived'`);
   else where.push(`p.status = ${add(q.status)}::account_status`);
   if (q.kyc !== 'all') where.push(`p.kyc_status = ${add(q.kyc)}::kyc_status`);
-  if (q.region) where.push(`p.region = ${add(q.region)}`);
+  const region = regionScope(req.admin) ?? q.region;
+  if (region) where.push(`p.region = ${add(region)}`);
   if (q.dealerId) where.push(`p.mapped_dealer_id = ${add(q.dealerId)}`);
   if (q.search) {
     const s = add(`%${q.search}%`);
@@ -208,6 +212,21 @@ adminPaintersRouter.patch('/:id', requirePermission('painters', 'edit'), async (
   await auditFromReq(req, { action: 'painter.update', entityType: 'painter', entityId: id, metadata: { fields: keys } });
   const updated = await pool.query(`${BASE} WHERE p.id = $1`, [id]);
   res.json({ painter: updated.rows[0] });
+});
+
+/** The KYC document photo/PDF the dealer uploaded; only staff who can verify KYC may open it (PRD §8.4). */
+adminPaintersRouter.get('/:id/kyc-document', requirePermission('painters', 'approve'), async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const { rows } = await pool.query(`SELECT kyc_doc_path FROM painters WHERE id = $1`, [id]);
+  if (!rows[0]?.kyc_doc_path) throw new HttpError(404, 'not_found', 'No KYC document uploaded');
+  const key = rows[0].kyc_doc_path as string;
+  const data = await readStored(key);
+  const type = key.endsWith('.pdf') ? 'application/pdf' : key.endsWith('.png') ? 'image/png' : key.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+  await auditFromReq(req, { action: 'painter.kyc_document_view', entityType: 'painter', entityId: id });
+  res.setHeader('Content-Type', type);
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(data);
 });
 
 adminPaintersRouter.patch('/:id/kyc', requirePermission('painters', 'approve'), async (req, res) => {

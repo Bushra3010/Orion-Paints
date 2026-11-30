@@ -6,7 +6,7 @@ import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { csvRow, money, toPaise } from '../lib/export.js';
 import { currentMonth, MONTH_RE, monthEnded, monthLabel } from '../lib/periods.js';
-import { requirePermission, type AdminUser } from '../middleware/auth.js';
+import { regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
 import { postLedger } from '../services/ledger.js';
 import { tallyXml } from '../services/tally.js';
 
@@ -84,6 +84,9 @@ async function getCn(id: string): Promise<CnRow> {
 
 const monthParam = z.string().regex(MONTH_RE, 'Use YYYY-MM');
 
+// Region-restricted staff cannot open, act on or export another region's credit notes.
+adminCreditNotesRouter.param('id', regionGuard(`SELECT d.region FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = $1`));
+
 adminCreditNotesRouter.get('/months', requirePermission('creditNotes', 'view'), async (_req, res) => {
   const { rows } = await pool.query(`SELECT DISTINCT reconciliation_month AS m FROM dealer_credit_notes ORDER BY m DESC`);
   const months = new Set<string>([currentMonth(), ...rows.map((r) => r.m)]);
@@ -109,6 +112,11 @@ adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async 
   if (q.status && q.status !== 'all') {
     params.push(q.status);
     where.push(`cn.status = $${params.length}`);
+  }
+  const region = regionScope(req.admin);
+  if (region) {
+    params.push(region);
+    where.push(`d.region = $${params.length}`);
   }
   const { rows } = await pool.query(
     `${CN_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cn.reconciliation_month DESC, d.name`,
@@ -142,7 +150,8 @@ adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async 
 /** Monthly Party Credit Note Reconciliation Sheet for direct party-ledger posting. */
 adminCreditNotesRouter.get('/export-sheet', requirePermission('creditNotes', 'export'), async (req, res) => {
   const { month } = z.object({ month: monthParam }).parse(req.query);
-  const { rows } = await pool.query(`${CN_SELECT} WHERE cn.reconciliation_month = $1 ORDER BY d.name`, [month]);
+  const { rows } = await pool.query(`${CN_SELECT} WHERE cn.reconciliation_month = $1 AND ($2::text IS NULL OR d.region = $2::text) ORDER BY d.name`,
+    [month, regionScope(req.admin)]);
   const header = ['Party Ledger Name', 'Dealer Code', 'Region', 'City', 'Reconciliation Month', 'CN Number', 'Total Scans', 'Valid Coupons',
     'Rejected Coupons', 'Total Coupon Cash (INR)', 'Adjustments (INR)', 'Adjustment Reason', 'CN Amount (INR)', 'Amount Basis',
     'Posting Status', 'Tally Voucher Ref', 'Verified By', 'Approved By', 'Approved At'];
@@ -182,8 +191,9 @@ adminCreditNotesRouter.post('/tally-export', requirePermission('creditNotes', 'e
       `SELECT cn.id, cn.cn_number, cn.reconciliation_month, cn.valid_scans, cn.approved_amount, d.name, d.code
        FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id
        WHERE cn.reconciliation_month = $1 AND cn.status = 'approved' AND cn.approved_amount > 0
+         AND ($2::text IS NULL OR d.region = $2::text)
        ORDER BY d.name FOR UPDATE OF cn`,
-      [month],
+      [month, regionScope(req.admin)],
     );
     if (!rows.length) throw new HttpError(409, 'nothing_to_export', `No approved credit notes waiting for Tally export in ${monthLabel(month)}`);
     const out = tallyXml(rows.map((r) => ({ cnNumber: r.cn_number, dealerName: r.name, dealerCode: r.code, month: r.reconciliation_month,

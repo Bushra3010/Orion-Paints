@@ -9,10 +9,11 @@ import { useT } from '@/lib/i18n';
 const clean = (s: string) => s.replace(/[\s-]/g, '').replace(/^(\+91|91|0)(?=\d{10}$)/, '');
 
 /**
- * Seeded demo painters (`npm run seed` + `npm run seed:demo`). Shown only in development, where the API returns
+ * Seeded demo dealer and painters (`npm run seed` + `npm run seed:demo`). Shown only in development, where the API returns
  * the OTP in its response, so one tap signs in without an SMS gateway. Never rendered in a production build.
  */
 const DEMO_ACCOUNTS = [
+  { phone: '9000000001', name: 'Shree Balaji Paints (dealer)', note: 'Dealer mode · scanner, painters, ledger, orders' },
   { phone: '9000000112', name: 'Sanjay Das', note: 'Kawach card active · policy PDF' },
   { phone: '9000000011', name: 'Mohan Lal Saini', note: 'Not enrolled in Kawach · 2,950 pts' },
   { phone: '9000000104', name: 'Manoj Gupta', note: 'Kawach application with insurer' },
@@ -89,7 +90,7 @@ export default function LoginPage() {
           <div className="grid h-12 w-12 place-items-center rounded-2xl bg-mango text-xl font-black text-navy">O</div>
           <div>
             <div className="text-xl font-extrabold leading-tight">Orion Paints</div>
-            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-mango">Painter Rewards</div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-mango">Painter · Dealer</div>
           </div>
         </div>
 

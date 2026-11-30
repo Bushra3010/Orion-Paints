@@ -1,0 +1,8 @@
+# Signing keys and Bubblewrap output never go into git
+android.keystore
+*.keystore
+*.aab
+*.apk
+app/
+build/
+.gradle/

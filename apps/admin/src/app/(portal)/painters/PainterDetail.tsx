@@ -94,6 +94,9 @@ export function PainterDetail({ id, onClose, onChanged }: { id: string; onClose:
                   <div className="mt-0.5 flex items-center gap-2">
                     <Badge tone={statusTone(p.kycStatus)}>{p.kycStatus}</Badge>
                     <span className="font-mono text-sm">{p.kycDocType ? `${p.kycDocType} ${p.kycDocNumber}` : 'No document on file'}</span>
+                    {p.kycDocUploaded && approve && (
+                      <a href={`/bff/api/admin/painters/${p.id}/kyc-document`} target="_blank" rel="noopener" className="text-xs font-semibold text-amber-brand hover:underline">View uploaded document ↗</a>
+                    )}
                   </div>
                   {p.kycStatus === 'verified' && <div className="mt-1 text-xs text-slate-500">Verified {formatDateTime(p.kycVerifiedAt)}{p.kycVerifiedBy && ` by ${p.kycVerifiedBy}`}</div>}
                   {p.kycStatus === 'rejected' && <div className="mt-1 text-xs text-bad">Rejected: {p.kycRejectionReason}</div>}

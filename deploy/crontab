@@ -1,0 +1,11 @@
+# Orion Paints scheduled jobs — install for the "orion" user with:  crontab deploy/crontab
+# Times are India time (the server's cron runs in UTC unless CRON_TZ is honoured, so it is set explicitly).
+CRON_TZ=Asia/Kolkata
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# 02:00 — nightly database backup, restored into a scratch database and verified (PRD §9.1).
+0 2 * * *  cd /var/www/orion && set -a && . deploy/backup.env && set +a && deploy/backup.sh >> /var/log/orion/backup.log 2>&1
+
+# 02:30 — Suraksha Kawach: mark lapsed covers expired, file auto-renewals.
+30 2 * * * cd /var/www/orion/apps/api && node dist/scripts/kawach-sweep.js >> /var/log/orion/kawach-sweep.log 2>&1

@@ -4,9 +4,10 @@ Monorepo for the platform described in the PRD (v1.0).
 
 | Path | What | Status |
 | :--- | :--- | :--- |
-| `apps/api` | Node.js 20 + Express 5 + TypeScript REST API on PostgreSQL 16 | Phases 1–3 done |
-| `apps/admin` | HQ Admin web portal — Next.js 16 (App Router) + Tailwind 4 | Phases 1–3 screens done |
-| `apps/app` | Unified mobile app (installable PWA, English) — Next.js 16 + Tailwind 4 | Painter mode done (Phase 3); Dealer mode next |
+| `apps/api` | Node.js 20 + Express 5 + TypeScript REST API on PostgreSQL 16 | Phases 1–4 done |
+| `apps/admin` | HQ Admin web portal — Next.js 16 (App Router) + Tailwind 4 | All 12 PRD modules |
+| `apps/app` | Unified Dealer / Painter app (installable PWA → Play Store TWA, English) — Next.js 16 + Tailwind 4 | Dealer and Painter modes |
+| `deploy/` | Hostinger VPS setup, Nginx, PM2, nightly verified backups, cron | Phase 4 |
 
 ## Run the API locally
 
@@ -21,7 +22,7 @@ npm run seed:demo   # optional: 7 more dealers, 12 months of orders, scans, Life
 npm run dev:api     # http://localhost:3000/api/v1/health
 npm run dev:admin   # http://localhost:3001  (sign in with the seeded Super Admin)
 npm run dev:app     # http://localhost:3002  painter app — in development the login screen lists tap-to-sign-in demo painters
-npm test            # 53 API tests on a throwaway PostgreSQL 16 (double-scan, credit-limit and checkout races, CSV = Tally XML)
+npm test            # 65 API tests on a throwaway PostgreSQL 16 (races, CSV = Tally XML, Finance approval limits, RBAC escalation)
 ```
 
 To pick the Super Admin password yourself, set `SEED_ADMIN_PASSWORD` in `apps/api/.env` before seeding. To try the
@@ -106,6 +107,93 @@ Like the portal, the app never holds an API token: `/bff/auth/otp/*` sets `httpO
 so they never collide with the portal's on the same host) and `/bff/api/*` only forwards `painter/*`, `dealer/*`
 and read-only `life-store/*`. Set `ORION_API_URL` in `apps/app/.env.local`.
 
+## Phase 4: risk, RBAC, dealer app, launch
+
+### HQ Admin portal (Phase 4)
+
+| Screen | Path | PRD module |
+| :--- | :--- | :--- |
+| Market Intelligence — territory / state / city volumes, monthly trend, SKU adoption, category gap alerts, top painters & dealers, batch speed, campaign ROI | `/intelligence` | 10 |
+| RBAC & Staff — create staff from department templates, region restriction, INR approval limit, 12-module permission matrix, disable, reset password | `/staff` | 11 |
+| Fraud & Risk Center — alert queue by severity, evidence (dealer's scans ±2 h, related alerts), resolve / dismiss with notes, one-click block QR / batch / dealer / painter | `/fraud` | 12 |
+| Audit Log & Backups — filterable append-only log with CSV export; nightly backup runs and health | `/audit` | Phase 4 |
+| Change password (forced after an admin reset) | `/account/password` | 11 |
+
+**Access rules.** Staff can only grant permissions and an approval limit they hold themselves, cannot change their own
+access, and cannot reset, disable or edit someone whose access exceeds theirs; the last active staff administrator cannot
+be disabled. New staff and password resets get a one-time password that must be changed before anything else works.
+Staff whose region is not "All India" only see and act on dealers, painters, credit notes, fraud alerts and analytics of
+their region (other records answer "not found"). Phase 4 adds four control modules to the PRD's eight: `fraud`,
+`analytics`, `audit`, `staff`; existing Super Admins receive them in migration 005.
+
+**PRD acceptance (Phase 4).** `test/phase4.test.ts` creates a Finance user through the Staff API with the Finance
+template (₹50,000 limit) and shows they cannot approve a ₹60,000 credit note but can approve ₹45,000. Daily backups:
+see *Deploy* below — the backup restores every dump into a scratch database and checks it before recording success,
+and the portal flags a missing or unverified night.
+
+**Fraud alerts from the app.** The dealer app checks a coupon before redeeming it, so the check itself now logs the
+fraud-worthy rejections (already redeemed → severity 95, blocked batch → 85, dealer on hold → 90) with the device ID.
+
+### Dealer mode (`apps/app`, `/dealer/*`)
+
+One login (mobile + OTP) mounts Dealer or Painter mode from the server's role (PRD §9.3).
+
+| Screen | Path | PRD §4.2 |
+| :--- | :--- | :--- |
+| Dashboard — month's coupon cash owed, CN status, painters, credit available, top painters / SKUs, open orders | `/dealer` | 1 |
+| Scanner — pick painter → camera QR (or serial) → verification card → "I confirm I have paid ₹X cash to …" → digital receipt (printable); distinct rejection cards | `/dealer/scan` | 2 |
+| Painters — list, add, edit, KYC photo/PDF upload, hold / activate; leaderboard and inactive-painter alerts | `/dealer/painters` | 3, 6 |
+| Coupon ledger — month picker, totals (valid scans, cash paid, CN eligible / approved), every scan | `/dealer/ledger` | 4 |
+| Factory orders — dealer-price catalogue with steppers, GST + freight quote, credit check, address and terms, docket tracking, repeat order | `/dealer/orders` | 5 |
+
+The scanner uses the browser's `BarcodeDetector` (Chrome on Android, so also the Play Store app) and falls back to
+`jsQR`; it sends the device ID and coarse location for the velocity and 50 km rules. KYC documents uploaded by
+dealers are stored privately and shown only to staff with `painters.approve`.
+
+### Play Store release (TWA)
+
+The app is an installable PWA (manifest, PNG icons at `/icons/*`, service worker that never caches `/bff`, offline
+page). `apps/app/twa/twa-manifest.json` is the Bubblewrap config (package `in.orionpaints.app`, host
+`app.orionpaints.in`). On a machine with Node 20 and a JDK:
+
+```bash
+npm i -g @bubblewrap/cli
+cd apps/app/twa && bubblewrap build      # first run downloads the Android SDK and creates android.keystore
+```
+
+Upload the generated `app-release-bundle.aab` to Play Console. Then put the SHA-256 fingerprints of your upload key
+and of Play App Signing (Play Console → App integrity) into `ANDROID_CERT_SHA256` in `apps/app/.env.local`, so
+`https://app.orionpaints.in/.well-known/assetlinks.json` verifies the app and it opens full-screen. Keep
+`android.keystore` and its passwords out of git (ignored) and backed up safely — losing it blocks future updates.
+
+## Deploy (Hostinger KVM 2, Ubuntu 22.04 / 24.04)
+
+```bash
+sudo bash deploy/setup-vps.sh                     # Node 20, PostgreSQL 16 (localhost only), Nginx, Certbot, PM2, UFW 22/80/443
+sudo cp deploy/nginx/orion.conf /etc/nginx/sites-available/orion && sudo ln -s ../sites-available/orion /etc/nginx/sites-enabled/
+sudo cp deploy/nginx/orion-proxy.conf /etc/nginx/snippets/ && sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d api.orionpaints.in -d hq.orionpaints.in -d app.orionpaints.in
+```
+
+As the `orion` user in `/var/www/orion`: create `apps/api/.env` (`NODE_ENV=production`, `HOST=127.0.0.1`,
+`DATABASE_URL`, three 32+ character secrets, `UPLOAD_DIR=/var/www/orion-uploads`, `CORS_ORIGINS`),
+`apps/admin/.env.local` and `apps/app/.env.local` (`ORION_API_URL=http://127.0.0.1:3000/api/v1`), and
+`deploy/backup.env` from `deploy/backup.env.example`. Then:
+
+```bash
+deploy/deploy.sh          # npm ci, build all three apps, run migrations, start / reload PM2, health check
+pm2 startup && pm2 save   # survive reboots
+crontab deploy/crontab    # 02:00 IST verified backup, 02:30 Kawach sweep
+```
+
+**Backups.** `deploy/backup.sh` dumps the database (gzip), restores the dump into a scratch database, compares the
+schema version and row counts of 14 key tables with the live database, deletes dumps older than 14 days, optionally
+copies off-site with rclone (e.g. Cloudflare R2), and records each run in `backup_runs` — visible under
+Audit Log & Backups, which turns red if no verified backup exists in the last 26 hours. `deploy/restore.sh` restores a
+dump into a new database for disaster recovery (it never overwrites the live one). The scripts need PostgreSQL's
+`pg_dump`/`psql`, which the VPS has; they could not be run on the development Mac, so do one manual run on the server
+(`set -a; . deploy/backup.env; set +a; deploy/backup.sh`) and check the portal before relying on the cron.
+
 ## Phase 3 business rules (please confirm with Marketing / Operations)
 
 - **Life Store checkout** is one transaction: points and every item's stock are checked and taken together, with
@@ -161,3 +249,6 @@ timestamps, maker-checker columns on `dealer_credit_notes`, and the `dealer_ledg
 lifecycle fields, Life Store rating and archiving, Kawach document path / renewal chain / cancellation fields with
 "one application in progress" and unique policy / member-ID indexes, painter address and KYC-verifier fields, and a
 check that wallet entries use the known types (`life_store_refund`, `kawach_refund`, `admin_adjustment` are new).
+`005_phase4_risk_rbac_ops.sql` adds fraud case fields (resolution, action taken, notes), staff tracking (created by, last
+login, forced password change), the four Phase 4 permission modules for Super Admins, audit-log indexes, the
+`backup_runs` table and dealer-uploaded painter KYC document fields.

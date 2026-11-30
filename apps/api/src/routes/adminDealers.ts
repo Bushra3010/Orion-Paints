@@ -4,11 +4,12 @@ import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { currentMonth, fyLabel, MONTH_RE, monthLabel } from '../lib/periods.js';
-import { requirePermission } from '../middleware/auth.js';
+import { regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
 import { periodFor, productGaps, purchasedBySku, scannedBySku, totals } from '../services/consumption.js';
 import { postLedger, recomputeCredit } from '../services/ledger.js';
 
 export const adminDealersRouter = Router();
+adminDealersRouter.param('id', regionGuard(`SELECT region FROM dealers WHERE id = $1`));
 
 export const REGIONS = ['North', 'South', 'East', 'West', 'Central'] as const;
 
@@ -63,6 +64,8 @@ const listQuery = z.object({
 
 adminDealersRouter.get('/', requirePermission('dealers', 'view'), async (req, res) => {
   const q = listQuery.parse(req.query);
+  const locked = regionScope(req.admin);
+  if (locked) q.region = locked; // region-restricted staff only ever see their own region
   const month = q.month ?? currentMonth();
   const { start, end } = periodFor(month, q.timeframe);
 

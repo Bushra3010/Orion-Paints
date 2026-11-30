@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useCan, useStaff, type Module } from './session';
 import { Toaster } from './ui';
 
@@ -17,12 +17,10 @@ const NAV: { href: string; label: string; icon: string; modules?: Module[] }[] =
   { href: '/life-store', label: 'Life Store Catalog', icon: '✦', modules: ['lifeStore'] },
   { href: '/kawach', label: 'Suraksha Kawach', icon: '⛨', modules: ['kawach'] },
   { href: '/credit-notes', label: 'Party Credit Notes', icon: '₹', modules: ['creditNotes'] },
-];
-
-const LATER: { label: string; phase: number }[] = [
-  { label: 'Market Intelligence', phase: 4 },
-  { label: 'Fraud & Risk Center', phase: 4 },
-  { label: 'RBAC & Staff', phase: 4 },
+  { href: '/intelligence', label: 'Market Intelligence', icon: '◔', modules: ['analytics'] },
+  { href: '/fraud', label: 'Fraud & Risk Center', icon: '⚠', modules: ['fraud'] },
+  { href: '/staff', label: 'RBAC & Staff', icon: '⚙', modules: ['staff'] },
+  { href: '/audit', label: 'Audit Log & Backups', icon: '⎙', modules: ['audit'] },
 ];
 
 export function Logo({ light }: { light?: boolean }) {
@@ -46,6 +44,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav = NAV.filter((n) => !n.modules || !user || n.modules.some((m) => can(m, 'view')));
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
+  // After an admin reset, every screen except "Change password" is locked until a new password is set.
+  useEffect(() => {
+    if (user?.must_change_password && pathname !== '/account/password') router.replace('/account/password');
+  }, [user, pathname, router]);
+
   async function logout() {
     await fetch('/bff/auth/logout', { method: 'POST' }).catch(() => undefined);
     router.replace('/login');
@@ -68,18 +71,14 @@ export function Shell({ children }: { children: ReactNode }) {
               {n.label}
             </Link>
           ))}
-          <div className="mt-5 px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Coming in later phases</div>
-          {LATER.map((n) => (
-            <div key={n.label} className="flex items-center justify-between px-3 py-1.5 text-[13px] text-slate-500">
-              {n.label}
-              <span className="rounded bg-navy-2 px-1.5 text-[10px] font-semibold text-slate-400">P{n.phase}</span>
-            </div>
-          ))}
         </nav>
         <div className="border-t border-navy-2 px-4 py-3">
           <div className="truncate font-semibold text-white">{user?.name ?? '\u00a0'}</div>
           <div className="truncate text-xs text-slate-400">{user ? `${user.role_name} · ${user.region}` : '\u00a0'}</div>
-          <button onClick={logout} className="mt-2 text-xs font-semibold text-mango hover:underline">Sign out</button>
+          <div className="mt-2 flex gap-3">
+            <Link href="/account/password" className="text-xs font-semibold text-slate-300 hover:text-white hover:underline">Change password</Link>
+            <button onClick={logout} className="text-xs font-semibold text-mango hover:underline">Sign out</button>
+          </div>
         </div>
       </aside>
 

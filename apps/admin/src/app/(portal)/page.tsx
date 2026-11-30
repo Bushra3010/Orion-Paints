@@ -51,7 +51,7 @@ export default function OverviewPage() {
       {k.openHighSeverityAlerts > 0 && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800">
           <span><strong>{k.openHighSeverityAlerts} high-severity fraud alert{k.openHighSeverityAlerts > 1 ? 's' : ''}</strong> waiting for review.</span>
-          <span className="text-xs">Fraud &amp; Risk Center arrives in Phase 4 — latest alerts are listed below.</span>
+          <Link href="/fraud" className="text-sm font-semibold underline">Open Fraud &amp; Risk Center →</Link>
         </div>
       )}
 

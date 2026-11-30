@@ -125,7 +125,11 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
   };
 }
 
-/** Dry run for the verification card. Writes nothing. */
+/**
+ * Dry run for the verification card. A valid coupon writes nothing. A coupon that is itself evidence of fraud
+ * (already redeemed, blocked batch, dealer on hold) is logged and alerted here, because the app checks before it
+ * redeems and such a coupon never reaches the redemption step.
+ */
 export async function validateScan(dealer: DealerAccount, input: ScanInput) {
   try {
     const e = await evaluate(pool, dealer.id, input, false);
@@ -139,7 +143,10 @@ export async function validateScan(dealer: DealerAccount, input: ScanInput) {
       painter: e.painter,
     };
   } catch (err) {
-    if (err instanceof Rejection) return { valid: false as const, code: err.code, message: err.message, details: err.details };
+    if (err instanceof Rejection) {
+      if (REJECTIONS[err.code].fraud) await recordRejection(dealer, input, err);
+      return { valid: false as const, code: err.code, message: err.message, details: err.details };
+    }
     throw err;
   }
 }
@@ -175,10 +182,22 @@ async function recordRejection(dealer: DealerAccount, input: ScanInput, rej: Rej
         `INSERT INTO fraud_alerts (type, severity_num, target_entity, dealer_id, painter_id, details)
          VALUES ($1, $2, $3, $4, (SELECT id FROM painters WHERE id = $5), $6)`,
         [fraud.type, fraud.severity, (rej.ctx.serial ?? dealer.code).slice(0, 120), dealer.id, rej.ctx.painterId ?? null,
-         `${rej.message} Dealer ${dealer.code} (${dealer.name}). ${JSON.stringify(rej.details)}`],
+         `${rej.message} Dealer ${dealer.code} (${dealer.name}).${describeDetails(rej.details)}`],
       );
     }
   });
+}
+
+/** Human-readable evidence for the alert text (shown to HQ in the Fraud & Risk Center). */
+function describeDetails(d: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (d.redeemedAt) {
+    const when = new Date(String(d.redeemedAt)).toLocaleString('en-IN', { timeZone: config.timezone, dateStyle: 'medium', timeStyle: 'short' });
+    parts.push(`Originally redeemed ${when} IST${d.redeemedByPainter ? ` for ${d.redeemedByPainter}` : ''}.`);
+  }
+  if (d.batchNumber) parts.push(`Batch ${d.batchNumber}.`);
+  if (d.batchRegion) parts.push(`Batch territory ${d.batchRegion}.`);
+  return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
 function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {

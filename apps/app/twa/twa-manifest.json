@@ -1,0 +1,40 @@
+{
+  "packageId": "in.orionpaints.app",
+  "host": "app.orionpaints.in",
+  "name": "Orion Paints",
+  "launcherName": "Orion",
+  "display": "standalone",
+  "orientation": "portrait",
+  "themeColor": "#0A192F",
+  "themeColorDark": "#0A192F",
+  "navigationColor": "#0A192F",
+  "navigationColorDark": "#0A192F",
+  "navigationDividerColor": "#0A192F",
+  "navigationDividerColorDark": "#0A192F",
+  "backgroundColor": "#0A192F",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://app.orionpaints.in/icons/512",
+  "maskableIconUrl": "https://app.orionpaints.in/icons/maskable-512",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": { "path": "./android.keystore", "alias": "orion" },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    { "name": "Scan coupon", "shortName": "Scan", "url": "https://app.orionpaints.in/dealer/scan", "chosenIconUrl": "https://app.orionpaints.in/icons/192" },
+    { "name": "Life Store", "shortName": "Store", "url": "https://app.orionpaints.in/store", "chosenIconUrl": "https://app.orionpaints.in/icons/192" }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://app.orionpaints.in/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": { "enabled": true }
+  },
+  "alphaDependencies": { "enabled": false },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 23,
+  "orientationLock": "portrait",
+  "fullScopeUrl": "https://app.orionpaints.in/"
+}

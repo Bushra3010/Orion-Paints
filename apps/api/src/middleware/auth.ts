@@ -1,9 +1,11 @@
-import type { RequestHandler } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { pool } from '../db.js';
 import { HttpError } from '../lib/errors.js';
 import { verifyAccessToken, type AuthClaims, type Role } from '../lib/tokens.js';
 
-export const MODULES = ['dealers', 'painters', 'products', 'qrBatches', 'creditNotes', 'orders', 'lifeStore', 'kawach'] as const;
+/** The PRD's 8 business modules, plus the Phase 4 control modules (fraud center, analytics, audit log, staff admin). */
+export const MODULES = ['dealers', 'painters', 'products', 'qrBatches', 'creditNotes', 'orders', 'lifeStore', 'kawach',
+  'fraud', 'analytics', 'audit', 'staff'] as const;
 export const ACTIONS = ['view', 'edit', 'approve', 'export'] as const;
 export type Module = (typeof MODULES)[number];
 export type Action = (typeof ACTIONS)[number];
@@ -18,6 +20,7 @@ export interface AdminUser {
   region: string;
   approval_limit: number;
   permissions: Permissions;
+  must_change_password: boolean;
 }
 export interface DealerAccount {
   id: string;
@@ -69,7 +72,7 @@ export const requireRole = (...roles: Role[]): RequestHandler => (req, _res, nex
 /** Loads the staff record on every request so permission or status changes take effect immediately. */
 export const loadAdmin: RequestHandler = async (req, _res, next) => {
   const { rows } = await pool.query(
-    `SELECT id, name, email, department, role_name, region, approval_limit, permissions
+    `SELECT id, name, email, department, role_name, region, approval_limit, permissions, must_change_password
      FROM internal_users WHERE id = $1 AND status = 'active'`,
     [req.auth!.sub],
   );
@@ -106,6 +109,28 @@ export const loadPainter: RequestHandler = async (req, _res, next) => {
   req.painter = rows[0];
   next();
 };
+
+/**
+ * Region restriction (PRD Module 11): staff whose region is not "All India" only see dealers, painters,
+ * credit notes, fraud alerts and analytics for their own region. Returns null when unrestricted.
+ */
+export const regionScope = (admin: AdminUser | undefined): string | null =>
+  !admin || !admin.region || admin.region === 'All India' ? null : admin.region;
+
+/**
+ * Router.param guard: answers 404 when a region-restricted staff member asks for a record in another region.
+ * `sql` takes the record id as $1 and returns its region.
+ */
+export function regionGuard(sql: string) {
+  return (req: Request, _res: Response, next: NextFunction, id: string) => {
+    const region = regionScope(req.admin);
+    if (!region || !/^[0-9a-f-]{36}$/i.test(id)) return next();
+    pool.query(sql, [id]).then(({ rows }) => {
+      if (rows[0] && rows[0].region !== region) next(new HttpError(404, 'not_found', 'Not found'));
+      else next();
+    }, next);
+  };
+}
 
 export function fullPermissions(): Permissions {
   return Object.fromEntries(MODULES.map((m) => [m, Object.fromEntries(ACTIONS.map((a) => [a, true]))]));

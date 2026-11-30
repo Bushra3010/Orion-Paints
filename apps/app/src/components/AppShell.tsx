@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
-import { signOut } from '@/lib/api';
+import type { ReactNode } from 'react';
 import { useT, type Key } from '@/lib/i18n';
 import { num } from '@/lib/format';
 import { PainterProvider, usePainter } from './painter';
-import { Button, Toaster } from './ui';
+import { DealerShell } from './DealerShell';
+import { Toaster } from './ui';
 
 const NAV: { href: string; key: Key; icon: string }[] = [
   { href: '/', key: 'nav.home', icon: '⌂' },
@@ -17,20 +17,13 @@ const NAV: { href: string; key: Key; icon: string }[] = [
   { href: '/activity', key: 'nav.activity', icon: '☰' },
 ];
 
-function readRole(): string | null {
-  const m = /(?:^|;\s*)orion_m_role=([^;]+)/.exec(document.cookie);
-  return m ? decodeURIComponent(m[1]) : null;
-}
-
-/** Mounts Painter mode or Dealer mode from the role the server returned at sign-in (PRD §9.3). */
+/**
+ * One app, two modes (PRD §9.3): the server proxy sends a dealer session to /dealer/* and a painter session
+ * everywhere else, so the path alone decides which chrome to mount (no flash of the wrong mode).
+ */
 export function AppShell({ children }: { children: ReactNode }) {
-  // Painter mode renders straight away (most users are painters); a dealer session switches after mount.
-  const [role, setRole] = useState<string | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the cookie is only readable after mount
-    setRole(readRole());
-  }, []);
-  if (role === 'dealer') return <DealerMode />;
+  const pathname = usePathname();
+  if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return <DealerShell>{children}</DealerShell>;
   return (
     <PainterProvider>
       <PainterChrome>{children}</PainterChrome>
@@ -78,17 +71,5 @@ function PainterChrome({ children }: { children: ReactNode }) {
       </nav>
       <Toaster />
     </div>
-  );
-}
-
-/** Dealer mode of the unified app is a later phase; the dealer APIs (scanner, ledger, orders) already exist. */
-function DealerMode() {
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-navy p-8 text-center text-white">
-      <div className="grid h-16 w-16 place-items-center rounded-2xl bg-mango text-3xl font-black text-navy">O</div>
-      <h1 className="text-xl font-bold">Dealer Counter Portal</h1>
-      <p className="max-w-xs text-white/70">The dealer screens (QR scanner, coupon ledger, factory ordering) arrive in the next release of this app.</p>
-      <Button variant="outline" onClick={signOut}>Sign out</Button>
-    </main>
   );
 }

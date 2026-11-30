@@ -6,3 +6,6 @@ uploads/
 *.log
 .DS_Store
 .next/
+
+# Server-only secrets
+deploy/backup.env

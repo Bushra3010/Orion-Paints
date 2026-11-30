@@ -17,7 +17,7 @@ function resolveKey(key: string): string {
   return abs;
 }
 
-export async function saveFile(folder: 'kawach' | 'public/life-store', ext: string, data: Buffer): Promise<string> {
+export async function saveFile(folder: 'kawach' | 'kyc' | 'public/life-store', ext: string, data: Buffer): Promise<string> {
   const key = `${folder}/${randomUUID()}${ext}`;
   const abs = resolveKey(key);
   await mkdir(path.dirname(abs), { recursive: true });

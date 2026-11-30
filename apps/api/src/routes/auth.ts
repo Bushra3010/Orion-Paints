@@ -122,7 +122,7 @@ authRouter.post('/admin/login', ipLimiter(20), async (req, res) => {
 
   const { rows } = await pool.query(
     `SELECT id, name, email, password_hash, department, role_name, region, approval_limit, permissions,
-            mfa_enabled, totp_secret, status
+            mfa_enabled, totp_secret, status, must_change_password
      FROM internal_users WHERE lower(email) = $1`,
     [email],
   );
@@ -139,6 +139,7 @@ authRouter.post('/admin/login', ipLimiter(20), async (req, res) => {
 
   const claims: AuthClaims = { sub: user.id, role: 'admin' };
   await audit({ actorId: user.id, actorRole: 'admin', action: 'admin.login', entityType: 'internal_user', entityId: user.id, ip: req.ip ?? null });
+  await pool.query(`UPDATE internal_users SET last_login_at = NOW() WHERE id = $1`, [user.id]);
   res.json({
     accessToken: signAccessToken(claims),
     refreshToken: await issueRefreshToken(claims),
@@ -152,6 +153,7 @@ authRouter.post('/admin/login', ipLimiter(20), async (req, res) => {
       region: user.region,
       approvalLimit: user.approval_limit,
       mfaEnrolled: Boolean(user.totp_secret),
+      mustChangePassword: user.must_change_password,
     },
     permissions: user.permissions,
   });

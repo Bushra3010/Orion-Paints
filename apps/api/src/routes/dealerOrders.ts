@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
-import { HttpError } from '../lib/errors.js';
 import { currentMonth, MONTH_RE } from '../lib/periods.js';
 import { loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
 
@@ -83,7 +82,7 @@ dealerOrdersRouter.get('/coupon-ledger', async (req, res) => {
     ),
   ]);
   const c = cn.rows[0];
-  if (!scans.rows.length && !c) throw new HttpError(404, 'not_found', 'No coupon activity for this month');
+  // A month with no scans yet is an empty ledger, not an error.
   res.json({
     month,
     scans: scans.rows,

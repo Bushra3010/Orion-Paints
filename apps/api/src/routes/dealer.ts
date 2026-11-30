@@ -10,6 +10,7 @@ const scanBase = {
   painterId: z.string().uuid(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
+  deviceId: z.string().trim().min(1).max(120).optional(),
 };
 
 dealerRouter.get('/me', (req, res) => {
