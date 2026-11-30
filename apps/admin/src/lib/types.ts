@@ -71,3 +71,50 @@ export interface CreditNote {
 }
 
 export const DEALER_REGIONS = ['North', 'South', 'East', 'West', 'Central'];
+
+// ── Phase 3 ──────────────────────────────────────────────────────────────────
+
+export const LIFE_STORE_CATEGORIES = ['Tools & Equipment', 'Home Appliances', 'Kitchen & Dining', 'Safety Gear', 'Lifestyle & Electronics'] as const;
+
+export interface LifeStoreItem {
+  id: string; name: string; category: string; pointsPrice: number; stock: number; tag: string | null; imageUrl: string | null;
+  description: string | null; specifications: { label: string; value: string }[]; rating: number | null; active: boolean;
+  archivedAt: string | null; createdAt: string; updatedAt: string; unitsRedeemed?: number;
+}
+
+export interface RewardOrder {
+  id: string; orderNumber: string; status: string; totalPoints: number; shippingAddress: string; pincode: string | null;
+  recipientName: string | null; recipientPhone: string | null; carrier: string | null; trackingNumber: string | null; cancelReason: string | null;
+  createdAt: string; processingAt: string | null; dispatchedAt: string | null; deliveredAt: string | null; cancelledAt: string | null;
+  painterId: string; painterName: string; painterPhone: string; painterCity: string;
+  items: { productId: string; name: string; category: string; imageUrl: string | null; quantity: number; pointsPrice: number; lineTotal: number }[];
+}
+
+export interface KawachPolicy {
+  id: string; status: string; effectiveStatus: string; cardMemberId: string | null; policyNumber: string | null; coverageAmount: number;
+  annualPointsCost: number; autoRenew: boolean; nominee: { name?: string; relation?: string; phone?: string } | null;
+  documentName: string | null; documentSize: number | null; hasDocument: boolean; requestDate: string; forwardedDate: string | null;
+  issuedDate: string | null; expiryDate: string | null; cancelledAt: string | null; cancelReason: string | null; renewalOf: string | null;
+  forwardedBy: string | null; issuedBy: string | null; cancelledBy: string | null;
+  painterId: string; painterName: string; painterPhone: string; painterCity: string; painterRegion: string; kycStatus: string;
+  kycDocType: string | null; painterStatus: string; painterPoints: number; dealerName: string | null; dealerCode: string | null;
+}
+
+export interface KawachSettings { annualPointsCost: number; coverageAmount: number; helpline: string; updatedAt: string; updatedBy: string | null }
+
+export interface Painter {
+  id: string; name: string; phone: string; kycStatus: string; kycDocType: string | null; kycDocNumber: string | null;
+  kycRejectionReason: string | null; kycVerifiedAt: string | null; kycVerifiedBy: string | null; status: string; region: string; city: string;
+  address: string | null; pincode: string | null; rewardPoints: number; lifetimeCashEarned: number; preferredLanguage: string;
+  nomineeName: string | null; nomineeRelation: string | null; nomineePhone: string | null; createdAt: string;
+  dealerId: string | null; dealerName: string | null; dealerCode: string | null; dealerCity: string | null;
+  monthlyLitres: number; monthlyScans: number; monthlyCash: number; lastScanAt: string | null;
+  kawachStatus: string | null; kawachExpiry: string | null;
+}
+
+/** Life Store images uploaded through the API are served via the BFF; external https URLs are used as-is. */
+export const imageSrc = (url: string | null | undefined) => (url ? (url.startsWith('/') ? `/bff/api${url}` : url) : null);
+
+export const CATEGORY_ICON: Record<string, string> = {
+  'Tools & Equipment': '🛠️', 'Home Appliances': '🏠', 'Kitchen & Dining': '🍽️', 'Safety Gear': '⛑️', 'Lifestyle & Electronics': '📱',
+};

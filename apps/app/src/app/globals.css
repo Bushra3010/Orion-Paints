@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-navy: #0a192f;
+  --color-navy-2: #112240;
+  --color-ink: #1e293b;
+  --color-mango: #ffb703;
+  --color-amber-brand: #fb8500;
+  --color-canvas: #f8fafc;
+  --color-ok: #10b981;
+  --color-bad: #f43f5e;
+  --color-warn: #f59e0b;
+  --font-sans: var(--font-jakarta), var(--font-deva);
+  --font-mono: var(--font-jetbrains);
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+/* Room for the fixed bottom navigation, including the phone's home-indicator area. */
+.pb-nav { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }

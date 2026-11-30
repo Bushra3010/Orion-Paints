@@ -25,6 +25,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: { code: 'invalid_json', message: 'Malformed JSON body' } });
     return;
   }
+  if (err?.name === 'MulterError') {
+    const tooBig = err.code === 'LIMIT_FILE_SIZE';
+    res.status(tooBig ? 413 : 400).json({ error: { code: tooBig ? 'file_too_large' : 'upload_error', message: tooBig ? 'The file is too large' : err.message } });
+    return;
+  }
   if (err?.code === '23505') {
     res.status(409).json({ error: { code: 'duplicate', message: 'A record with this unique value already exists', details: err.detail } });
     return;

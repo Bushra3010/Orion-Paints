@@ -6,21 +6,21 @@ import type { ReactNode } from 'react';
 import { useCan, useStaff, type Module } from './session';
 import { Toaster } from './ui';
 
-const NAV: { href: string; label: string; icon: string; module?: Module }[] = [
+const NAV: { href: string; label: string; icon: string; modules?: Module[] }[] = [
   { href: '/', label: 'Executive Overview', icon: '◧' },
-  { href: '/products', label: 'Products & SKUs', icon: '▦', module: 'products' },
-  { href: '/qr-batches', label: 'QR Batch Production', icon: '⌗', module: 'qrBatches' },
-  { href: '/qr-codes', label: 'QR Inventory Registry', icon: '☰', module: 'qrBatches' },
-  { href: '/dealers', label: 'Dealers & Maal Khapat', icon: '◍', module: 'dealers' },
-  { href: '/orders', label: 'Factory Orders', icon: '⇄', module: 'orders' },
-  { href: '/credit-notes', label: 'Party Credit Notes', icon: '₹', module: 'creditNotes' },
+  { href: '/products', label: 'Products & SKUs', icon: '▦', modules: ['products'] },
+  { href: '/qr-batches', label: 'QR Batch Production', icon: '⌗', modules: ['qrBatches'] },
+  { href: '/qr-codes', label: 'QR Inventory Registry', icon: '☰', modules: ['qrBatches'] },
+  { href: '/dealers', label: 'Dealers & Maal Khapat', icon: '◍', modules: ['dealers'] },
+  { href: '/painters', label: 'Painters Directory', icon: '☺', modules: ['painters'] },
+  { href: '/orders', label: 'Order Management', icon: '⇄', modules: ['orders', 'lifeStore'] },
+  { href: '/life-store', label: 'Life Store Catalog', icon: '✦', modules: ['lifeStore'] },
+  { href: '/kawach', label: 'Suraksha Kawach', icon: '⛨', modules: ['kawach'] },
+  { href: '/credit-notes', label: 'Party Credit Notes', icon: '₹', modules: ['creditNotes'] },
 ];
 
 const LATER: { label: string; phase: number }[] = [
-  { label: 'Painters Directory', phase: 3 },
-  { label: 'Life Store Catalog', phase: 3 },
-  { label: 'Suraksha Kawach', phase: 3 },
-  { label: 'Market Intelligence', phase: 3 },
+  { label: 'Market Intelligence', phase: 4 },
   { label: 'Fraud & Risk Center', phase: 4 },
   { label: 'RBAC & Staff', phase: 4 },
 ];
@@ -43,7 +43,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const user = useStaff();
   const can = useCan();
   // Until the profile loads show everything; then only modules this person can view.
-  const nav = NAV.filter((n) => !n.module || !user || can(n.module, 'view'));
+  const nav = NAV.filter((n) => !n.modules || !user || n.modules.some((m) => can(m, 'view')));
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
   async function logout() {

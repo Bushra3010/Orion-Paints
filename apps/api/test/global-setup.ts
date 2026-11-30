@@ -27,10 +27,12 @@ export default async function setup() {
   const url = `postgres://postgres:postgres@127.0.0.1:${port}/orion_test`;
   await runMigrations(url, () => undefined);
   process.env.DATABASE_URL = url;
+  process.env.UPLOAD_DIR = mkdtempSync(path.join(tmpdir(), 'orion-uploads-'));
   process.env.NODE_ENV = 'test';
 
   return async () => {
     await server.stop();
     rmSync(dir, { recursive: true, force: true });
+    if (process.env.UPLOAD_DIR?.includes('orion-uploads-')) rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
   };
 }

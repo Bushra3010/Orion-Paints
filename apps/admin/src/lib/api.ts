@@ -34,3 +34,19 @@ function describe(e: { message?: string; code?: string; details?: unknown }): st
   }
   return e.message ?? 'Request failed';
 }
+
+/** Multipart upload through the BFF (policy PDFs, product photos). */
+export async function apiUpload<T = unknown>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`/bff/api${path}`, { method: 'POST', body: form });
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (res.status === 401) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    throw new ApiError(401, 'unauthorized', 'Session expired');
+  }
+  if (!res.ok) {
+    const e = data?.error ?? {};
+    throw new ApiError(res.status, e.code ?? 'error', describe(e), e.details);
+  }
+  return data as T;
+}

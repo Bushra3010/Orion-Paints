@@ -31,6 +31,16 @@ export interface DealerAccount {
   longitude: number | null;
 }
 
+export interface PainterAccount {
+  id: string;
+  name: string;
+  phone: string;
+  status: 'active' | 'hold' | 'archived';
+  kyc_status: 'verified' | 'pending' | 'rejected';
+  mapped_dealer_id: string | null;
+  preferred_language: string;
+}
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
@@ -38,6 +48,7 @@ declare global {
       auth?: AuthClaims;
       admin?: AdminUser;
       dealer?: DealerAccount;
+      painter?: PainterAccount;
     }
   }
 }
@@ -82,6 +93,17 @@ export const loadDealer: RequestHandler = async (req, _res, next) => {
   );
   if (!rows[0] || rows[0].status === 'archived') throw new HttpError(401, 'unauthorized', 'Dealer account not available');
   req.dealer = rows[0];
+  next();
+};
+
+/** Painters on hold can still sign in and see their wallet, but cannot spend points. */
+export const loadPainter: RequestHandler = async (req, _res, next) => {
+  const { rows } = await pool.query(
+    `SELECT id, name, phone, status, kyc_status, mapped_dealer_id, preferred_language FROM painters WHERE id = $1`,
+    [req.auth!.sub],
+  );
+  if (!rows[0] || rows[0].status === 'archived') throw new HttpError(401, 'unauthorized', 'Painter account not available');
+  req.painter = rows[0];
   next();
 };
 

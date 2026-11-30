@@ -4,16 +4,21 @@ import helmet from 'helmet';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { errorHandler, HttpError } from './lib/errors.js';
-import { authenticate, loadAdmin, loadDealer, requireRole } from './middleware/auth.js';
+import { authenticate, loadAdmin, loadDealer, loadPainter, requireRole } from './middleware/auth.js';
 import { adminCreditNotesRouter } from './routes/adminCreditNotes.js';
 import { adminDealersRouter } from './routes/adminDealers.js';
+import { adminKawachRouter } from './routes/adminKawach.js';
+import { adminLifeStoreRouter, adminRewardOrdersRouter } from './routes/adminLifeStore.js';
 import { adminOrdersRouter } from './routes/adminOrders.js';
 import { adminOverviewRouter } from './routes/adminOverview.js';
+import { adminPaintersRouter } from './routes/adminPainters.js';
 import { adminProductsRouter } from './routes/adminProducts.js';
 import { adminQrBatchesRouter, adminQrCodesRouter } from './routes/adminQrBatches.js';
 import { authRouter } from './routes/auth.js';
 import { dealerRouter } from './routes/dealer.js';
 import { dealerOrdersRouter } from './routes/dealerOrders.js';
+import { lifeStoreRouter } from './routes/lifeStore.js';
+import { painterRouter } from './routes/painter.js';
 
 export function createApp() {
   const app = express();
@@ -29,6 +34,7 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/life-store', lifeStoreRouter);
 
   const admin = express.Router();
   admin.use(authenticate, requireRole('admin'), loadAdmin);
@@ -40,6 +46,10 @@ export function createApp() {
   admin.use('/dealers', adminDealersRouter);
   admin.use('/orders', adminOrdersRouter);
   admin.use('/credit-notes', adminCreditNotesRouter);
+  admin.use('/painters', adminPaintersRouter);
+  admin.use('/life-store', adminLifeStoreRouter);
+  admin.use('/reward-orders', adminRewardOrdersRouter);
+  admin.use('/kawach', adminKawachRouter);
   app.use('/api/v1/admin', admin);
 
   const dealer = express.Router();
@@ -47,6 +57,11 @@ export function createApp() {
   dealer.use(dealerRouter);
   dealer.use(dealerOrdersRouter);
   app.use('/api/v1/dealer', dealer);
+
+  const painter = express.Router();
+  painter.use(authenticate, requireRole('painter'), loadPainter);
+  painter.use(painterRouter);
+  app.use('/api/v1/painter', painter);
 
   app.use((_req, _res, next) => next(new HttpError(404, 'not_found', 'Route not found')));
   app.use(errorHandler);

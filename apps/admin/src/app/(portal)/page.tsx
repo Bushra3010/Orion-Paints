@@ -10,6 +10,7 @@ interface Overview {
   kpis: {
     qrGenerated: number; liveBatches: number; validScans: number; totalScans: number; monthCashLiability: number;
     pointsIssued: number; activePainters: number; activeDealers: number; pendingCnAmount: number; openHighSeverityAlerts: number; monthLabel: string;
+    openFactoryOrders: number; openRewardOrders: number; kawachToForward: number; kawachWithInsurer: number; kycPending: number;
   };
   recentAlerts: { id: string; type: string; severity: number; targetEntity: string; details: string; createdAt: string; dealerName: string | null }[];
   recentScans: { id: string; serial: string; status: string; rejectionReason: string | null; cashPaid: number; points: number; scannedAt: string; dealerName: string; painterName: string | null }[];
@@ -106,9 +107,9 @@ export default function OverviewPage() {
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         {[
-          { href: '/qr-batches/new', title: 'Generate QR batch', text: 'Create signed coupon codes for a SKU' },
-          { href: '/qr-batches', title: 'Batch controls', text: 'Activate, pause or block, export for print' },
-          { href: '/products', title: 'Products & SKUs', text: 'Prices, reward defaults and loyalty eligibility' },
+          { href: '/dealers', title: 'Dealer Consumption (Maal Khapat)', text: 'Litres moved per dealer and SKU, with product gaps' },
+          { href: '/orders', title: 'Order Management Hub', text: k ? `${formatNum(k.openFactoryOrders)} open factory orders · ${formatNum(k.openRewardOrders)} Life Store orders to fulfil` : 'Factory and Life Store orders' },
+          { href: '/kawach', title: 'Suraksha Kawach Desk', text: k ? `${formatNum(k.kawachToForward)} to forward · ${formatNum(k.kawachWithInsurer)} with insurer · ${formatNum(k.kycPending)} KYC pending` : 'Painter insurance applications' },
         ].map((q) => (
           <Link key={q.href} href={q.href} className="group rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-mango">
             <div className="font-semibold text-navy group-hover:text-amber-brand">{q.title} →</div>

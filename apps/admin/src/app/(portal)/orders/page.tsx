@@ -2,15 +2,36 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useCan } from '@/components/session';
-import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Spinner, statusTone, Tabs, td, th, toast } from '@/components/ui';
+import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, statusTone, Tabs, td, th, toast } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime, formatINR, formatNum } from '@/lib/format';
 import type { FactoryOrder } from '@/lib/types';
+import { RewardOrders } from './RewardOrders';
 
 type Filter = 'open' | 'submitted' | 'processing' | 'dispatched' | 'delivered' | 'cancelled' | 'all';
 interface ListResponse { orders: FactoryOrder[]; total: number; page: number; pageSize: number; statusCounts: { status: string; n: number; value: number }[] }
 
+/** Module 3: Order Management Hub — factory bulk orders and Life Store reward orders. */
 export default function OrdersPage() {
+  const can = useCan();
+  const [view, setView] = useState<'factory' | 'life-store'>('factory');
+  // Staff with only Life Store access land on that sub-view.
+  const showFactory = can('orders', 'view') || !can('lifeStore', 'view');
+  const current = showFactory ? view : 'life-store';
+  return (
+    <>
+      <PageHeader title="Order Management Hub"
+        subtitle={current === 'factory' ? 'Dealer bulk orders to the Orion factory · status and dispatch dockets' : 'Painter Life Store redemptions · fulfilment, courier and tracking'}
+        actions={showFactory && can('lifeStore', 'view') && (
+          <Segmented label="Order type" value={current} onChange={setView}
+            options={[{ value: 'factory', label: 'Factory Bulk Orders' }, { value: 'life-store', label: 'Life Store Reward Orders' }]} />
+        )} />
+      {current === 'factory' ? <FactoryOrders /> : <RewardOrders />}
+    </>
+  );
+}
+
+function FactoryOrders() {
   const [filter, setFilter] = useState<Filter>('open');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -39,7 +60,6 @@ export default function OrdersPage() {
 
   return (
     <>
-      <PageHeader title="Factory Orders" subtitle="Dealer bulk orders to the Orion factory · update status and dispatch dockets" />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       <Card>
         <div className="px-3 pt-2">

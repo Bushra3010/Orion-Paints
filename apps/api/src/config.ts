@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { fileURLToPath } from 'node:url';
 
 const isProd = process.env.NODE_ENV === 'production';
 
@@ -42,4 +43,22 @@ export const config = {
   },
   /** Product-gap rule: SKUs bought by at least this share of other active dealers in the region (trailing 12 months). */
   productGapMinAdoption: 0.4,
+  /**
+   * Private files (Kawach policy PDFs) live here, outside any web root, and are only served through
+   * RBAC-checked routes. Life Store images go in its `public/` sub-folder and are served openly.
+   */
+  uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads', import.meta.url)),
+  uploads: { policyPdfMaxBytes: 10 * 1024 * 1024, imageMaxBytes: 2 * 1024 * 1024 },
+  kawach: {
+    /** A renewal can be applied for this many days before the current cover ends. */
+    renewWindowDays: 30,
+    /** Reference pack for the app's "buckets needed" estimate (points of a 20 L loyalty pack). */
+    referencePackLitres: 20,
+  },
+  /** Monthly litres milestones shown as the painter app's progress ring (bonus schemes are set by HQ). */
+  painterMilestonesLitres: [100, 250, 500, 1000],
+  lifeStore: {
+    categories: ['Tools & Equipment', 'Home Appliances', 'Kitchen & Dining', 'Safety Gear', 'Lifestyle & Electronics'] as const,
+    maxItemsPerOrder: 20,
+  },
 };

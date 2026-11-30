@@ -10,7 +10,9 @@ type Ctx = { params: Promise<{ path: string[] }> };
  */
 async function forward(req: Request, { params }: Ctx) {
   const { path } = await params;
-  if (path[0] !== 'admin' || path.some((p) => p === '..' || p === '.' || p.includes('/'))) {
+  // Admin API, plus the public Life Store product images so the catalogue can show them.
+  const allowed = path[0] === 'admin' || (req.method === 'GET' && path[0] === 'life-store' && path[1] === 'images' && path.length === 3);
+  if (!allowed || path.some((p) => p === '..' || p === '.' || p.includes('/'))) {
     return NextResponse.json({ error: { code: 'not_found', message: 'Route not found' } }, { status: 404 });
   }
   if (req.method !== 'GET' && !isSameOrigin(req)) {
