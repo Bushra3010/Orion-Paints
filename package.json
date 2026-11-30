@@ -1,0 +1,16 @@
+{
+  "name": "orion-paints",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "db:dev": "npm run db:dev -w @orion/api",
+    "migrate": "npm run migrate -w @orion/api",
+    "seed": "npm run seed -w @orion/api",
+    "dev:api": "npm run dev -w @orion/api",
+    "test": "npm test -w @orion/api",
+    "dev:admin": "npm run dev -w @orion/admin",
+    "build:admin": "npm run build -w @orion/admin"
+  }
+}
