@@ -23,6 +23,21 @@ if (!existing.rows[0]) {
   if (generated) console.log(`Generated password (shown once, change after first login): ${password}`);
 }
 
+// Optional second staff member so the credit-note maker-checker flow can be tried locally.
+const checkerEmail = process.env.SEED_CHECKER_EMAIL?.toLowerCase();
+if (checkerEmail && !(await pool.query(`SELECT 1 FROM internal_users WHERE email = $1`, [checkerEmail])).rows[0]) {
+  const generated = !process.env.SEED_CHECKER_PASSWORD;
+  const password = process.env.SEED_CHECKER_PASSWORD || randomBytes(12).toString('base64url');
+  const perms = { creditNotes: { view: true, approve: true, export: true }, dealers: { view: true }, orders: { view: true } };
+  await pool.query(
+    `INSERT INTO internal_users (name, email, password_hash, department, role_name, approval_limit, permissions, mfa_enabled)
+     VALUES ('Accounts Checker', $1, $2, 'Finance', 'Finance Approver', 50000, $3, FALSE)`,
+    [checkerEmail, await bcrypt.hash(password, 12), JSON.stringify(perms)],
+  );
+  console.log(`Accounts Checker created: ${checkerEmail} (CN approval limit ₹50,000)`);
+  if (generated) console.log(`Generated password (shown once): ${password}`);
+}
+
 const products = [
   ['LUX20', 'Orion Royale Luxury Emulsion', 'Luxury Emulsion', '20 L', 'L', 20, 9800, 7900, 150, 300, '#FFB703'],
   ['LUX10', 'Orion Royale Luxury Emulsion', 'Luxury Emulsion', '10 L', 'L', 10, 5100, 4100, 75, 150, '#FFB703'],

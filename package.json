@@ -11,6 +11,7 @@
     "dev:api": "npm run dev -w @orion/api",
     "test": "npm test -w @orion/api",
     "dev:admin": "npm run dev -w @orion/admin",
-    "build:admin": "npm run build -w @orion/admin"
+    "build:admin": "npm run build -w @orion/admin",
+    "seed:demo": "npm run seed:demo -w @orion/api"
   }
 }

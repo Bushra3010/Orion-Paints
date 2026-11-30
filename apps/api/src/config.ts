@@ -28,4 +28,18 @@ export const config = {
   otp: { ttlMinutes: 5, maxAttempts: 5, maxSendsPer10Min: 3 },
   redeem: { maxPerMinutePerDevice: 30, velocityWindowMin: 5, velocityThreshold: 15, geoLimitKm: 50 },
   qr: { maxBatchSize: 200_000 },
+  orders: {
+    gstRate: 0.18,
+    /** Flat freight per factory order, waived at or above the threshold (ex-GST subtotal). */
+    freightFlat: Number(process.env.ORDER_FREIGHT_FLAT ?? 1500),
+    freeFreightAbove: Number(process.env.ORDER_FREE_FREIGHT_ABOVE ?? 100_000),
+    paymentTerms: ['Advance', 'Net 15', 'Net 30', 'Net 45'] as const,
+  },
+  tally: {
+    company: process.env.TALLY_COMPANY ?? 'Orion Paints',
+    /** Ledger debited for coupon reimbursements; party ledger = dealer name exactly as in Tally. */
+    expenseLedger: process.env.TALLY_EXPENSE_LEDGER ?? 'Painter Loyalty Coupon Reimbursement',
+  },
+  /** Product-gap rule: SKUs bought by at least this share of other active dealers in the region (trailing 12 months). */
+  productGapMinAdoption: 0.4,
 };

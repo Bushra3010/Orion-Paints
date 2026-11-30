@@ -13,27 +13,28 @@ const next = () => String(++seq).padStart(4, '0');
 const run = randomUUID().slice(0, 6).toUpperCase();
 const TEST_PASSWORD = `pw-${randomUUID()}`;
 
-export async function createAdmin(permissions: Permissions = fullPermissions()) {
+export async function createAdmin(permissions: Permissions = fullPermissions(), opts: { approvalLimit?: number } = {}) {
   const email = `staff${next()}-${run.toLowerCase()}@test.local`;
   const { rows } = await pool.query(
-    `INSERT INTO internal_users (name, email, password_hash, department, role_name, permissions, mfa_enabled)
-     VALUES ('Test Staff', $1, $2, 'Operations', 'Tester', $3, FALSE) RETURNING id`,
-    [email, await bcrypt.hash(TEST_PASSWORD, 4), JSON.stringify(permissions)],
+    `INSERT INTO internal_users (name, email, password_hash, department, role_name, permissions, mfa_enabled, approval_limit)
+     VALUES ('Test Staff', $1, $2, 'Operations', 'Tester', $3, FALSE, $4) RETURNING id`,
+    [email, await bcrypt.hash(TEST_PASSWORD, 4), JSON.stringify(permissions), opts.approvalLimit ?? 10_000_000],
   );
   const res = await api().post('/api/v1/auth/admin/login').send({ email, password: TEST_PASSWORD });
   if (res.status !== 200) throw new Error(`admin login failed: ${JSON.stringify(res.body)}`);
   return { id: rows[0].id as string, email, password: TEST_PASSWORD, token: res.body.accessToken as string };
 }
 
-export async function createDealer(over: { region?: string; lat?: number; lng?: number } = {}) {
+export async function createDealer(over: { region?: string; lat?: number; lng?: number; creditLimit?: number; name?: string } = {}) {
   const n = next();
   const phone = `98${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+  const limit = over.creditLimit ?? 500_000;
   const { rows } = await pool.query(
-    `INSERT INTO dealers (code, name, contact_person, phone, region, state, city, latitude, longitude)
-     VALUES ($1, $2, 'Owner', $3, $4, 'Rajasthan', 'Jaipur', $5, $6) RETURNING id`,
-    [`DLR-${run}-${n}`, `Test Dealer ${n}`, phone, over.region ?? 'North', over.lat ?? null, over.lng ?? null],
+    `INSERT INTO dealers (code, name, contact_person, phone, region, state, city, latitude, longitude, credit_limit, credit_available)
+     VALUES ($1, $2, 'Owner', $3, $4, 'Rajasthan', 'Jaipur', $5, $6, $7, $7) RETURNING id, code`,
+    [`DLR-${run}-${n}`, over.name ?? `Test Dealer ${n}`, phone, over.region ?? 'North', over.lat ?? null, over.lng ?? null, limit],
   );
-  return { id: rows[0].id as string, phone };
+  return { id: rows[0].id as string, phone, code: rows[0].code as string };
 }
 
 export async function createPainter(dealerId: string, over: { kyc?: string; status?: string } = {}) {
@@ -78,3 +79,13 @@ export async function createBatch(adminToken: string, productId: string, over: R
 }
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** Moves all of a dealer's scans and its CN draft into the previous (closed) month, as if made last month. */
+export async function backdateToPreviousMonth(dealerId: string, prevMonth: string) {
+  await pool.query(`UPDATE qr_scans SET scanned_at = ($2::text || '-15T12:00:00+05:30')::timestamptz WHERE dealer_id = $1`, [dealerId, prevMonth]);
+  await pool.query(
+    `UPDATE dealer_credit_notes SET reconciliation_month = $2::text, cn_number = 'CN-' || replace($2::text, '-', '') || '-' || (SELECT code FROM dealers WHERE id = $1)
+     WHERE dealer_id = $1`,
+    [dealerId, prevMonth],
+  );
+}

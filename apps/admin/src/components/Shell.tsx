@@ -3,20 +3,20 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { useStaff } from './session';
+import { useCan, useStaff, type Module } from './session';
 import { Toaster } from './ui';
 
-const NAV: { href: string; label: string; icon: string }[] = [
+const NAV: { href: string; label: string; icon: string; module?: Module }[] = [
   { href: '/', label: 'Executive Overview', icon: '◧' },
-  { href: '/products', label: 'Products & SKUs', icon: '▦' },
-  { href: '/qr-batches', label: 'QR Batch Production', icon: '⌗' },
-  { href: '/qr-codes', label: 'QR Inventory Registry', icon: '☰' },
+  { href: '/products', label: 'Products & SKUs', icon: '▦', module: 'products' },
+  { href: '/qr-batches', label: 'QR Batch Production', icon: '⌗', module: 'qrBatches' },
+  { href: '/qr-codes', label: 'QR Inventory Registry', icon: '☰', module: 'qrBatches' },
+  { href: '/dealers', label: 'Dealers & Maal Khapat', icon: '◍', module: 'dealers' },
+  { href: '/orders', label: 'Factory Orders', icon: '⇄', module: 'orders' },
+  { href: '/credit-notes', label: 'Party Credit Notes', icon: '₹', module: 'creditNotes' },
 ];
 
 const LATER: { label: string; phase: number }[] = [
-  { label: 'Dealers & Maal Khapat', phase: 2 },
-  { label: 'Order Management', phase: 2 },
-  { label: 'Party Credit Notes', phase: 2 },
   { label: 'Painters Directory', phase: 3 },
   { label: 'Life Store Catalog', phase: 3 },
   { label: 'Suraksha Kawach', phase: 3 },
@@ -41,6 +41,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useStaff();
+  const can = useCan();
+  // Until the profile loads show everything; then only modules this person can view.
+  const nav = NAV.filter((n) => !n.module || !user || can(n.module, 'view'));
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
   async function logout() {
@@ -53,7 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-navy text-slate-300 lg:flex">
         <div className="px-4 py-4"><Logo light /></div>
         <nav className="flex-1 overflow-y-auto px-2 py-2">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link
               key={n.href}
               href={n.href}
@@ -86,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button onClick={logout} className="text-xs font-semibold text-amber-brand">Sign out</button>
         </header>
         <nav className="no-print flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-1.5 lg:hidden">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link key={n.href} href={n.href} className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-semibold ${active(n.href) ? 'bg-mango text-navy' : 'text-slate-600'}`}>
               {n.label}
             </Link>
