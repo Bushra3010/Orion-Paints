@@ -55,9 +55,11 @@ export interface OrderLine { id: string; productId: string; sku: string; name: s
 export interface FactoryOrder {
   id: string; orderNumber: string; dealerId: string; dealerName: string; dealerCode: string; dealerCity: string;
   subtotal: number; taxGst: number; freight: number; grandTotal: number; paymentTerms: string; deliveryAddress: string;
-  status: 'submitted' | 'processing' | 'dispatched' | 'delivered' | 'cancelled'; dispatchDocket: string | null; carrier: string | null;
+  status: 'submitted' | 'processing' | 'dispatched' | 'delivered' | 'cancelled' | 'backorder'; dispatchDocket: string | null; carrier: string | null;
   cancelReason: string | null; createdAt: string; processingAt: string | null; dispatchedAt: string | null; deliveredAt: string | null;
   cancelledAt: string | null; repeatOf: string | null; lineCount: number; items?: OrderLine[];
+  releasedAt?: string | null; revisionNote?: string | null; backorderOf?: string | null; backorderOfNumber?: string | null;
+  backorders?: { id: string; orderNumber: string; status: string; grandTotal: number }[] | null;
 }
 
 export interface CnAction { action: string; label: string; blockedReason: string | null }
@@ -68,7 +70,15 @@ export interface CreditNote {
   disputeReason: string | null; tallyVoucherRef: string | null; verifiedByName: string | null; verifiedAt: string | null;
   approvedByName: string | null; approvedAt: string | null; exportedAt: string | null; issuedAt: string | null;
   actions: CnAction[]; canAdjust: boolean;
+  /** Daily CN date (YYYY-MM-DD); legacy monthly CNs carry the month's first day. */
+  date?: string; periodKind?: 'day' | 'month'; periodLabel?: string; periodOpen?: boolean;
+  /** When the CN was posted on the dealer's party ledger (null = not yet). */
+  postedAt?: string | null; autoPosted?: boolean;
 }
+
+export type CnPostingMode = 'approval' | 'auto';
+export interface CnSettings { postingMode: CnPostingMode; updatedAt: string; updatedBy: string | null }
+export interface CnBulkResult { done: number; failed: { id: string; reason: string }[] }
 
 export const DEALER_REGIONS = ['North', 'South', 'East', 'West', 'Central'];
 
@@ -90,9 +100,13 @@ export interface RewardOrder {
   items: { productId: string; name: string; category: string; imageUrl: string | null; quantity: number; pointsPrice: number; lineTotal: number }[];
 }
 
+/** A family member on the Kawach GHI family floater (the painter is always covered and not listed). */
+export interface KawachMember { name: string; relation: 'spouse' | 'son' | 'daughter'; dob: string }
+
 export interface KawachPolicy {
   id: string; status: string; effectiveStatus: string; cardMemberId: string | null; policyNumber: string | null; coverageAmount: number;
   annualPointsCost: number; autoRenew: boolean; nominee: { name?: string; relation?: string; phone?: string } | null;
+  members?: KawachMember[];
   documentName: string | null; documentSize: number | null; hasDocument: boolean; requestDate: string; forwardedDate: string | null;
   issuedDate: string | null; expiryDate: string | null; cancelledAt: string | null; cancelReason: string | null; renewalOf: string | null;
   forwardedBy: string | null; issuedBy: string | null; cancelledBy: string | null;

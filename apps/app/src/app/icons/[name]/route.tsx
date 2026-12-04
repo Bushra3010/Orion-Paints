@@ -19,10 +19,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ name: s
   const disc = Math.round(size * (maskable ? 0.56 : 0.72));
   return new ImageResponse(
     (
-      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a192f',
+      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0b0b0f',
         borderRadius: maskable ? 0 : Math.round(size * 0.22) }}>
-        <div style={{ width: disc, height: disc, borderRadius: disc, background: '#ffb703', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: '#0a192f', fontSize: Math.round(disc * 0.62), fontWeight: 900 }}>O</div>
+        <div style={{ width: disc, height: disc, borderRadius: disc, background: '#ffc21a', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          color: '#0b0b0f', fontSize: Math.round(disc * 0.62), fontWeight: 900 }}>O</div>
       </div>
     ),
     { width: size, height: size, headers: { 'Cache-Control': 'public, max-age=86400' } },

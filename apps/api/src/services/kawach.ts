@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { config } from '../config.js';
 import { pool, withTransaction, type Queryable } from '../db.js';
 import { HttpError } from '../lib/errors.js';
@@ -9,6 +10,63 @@ export interface Nominee {
   relation: string;
   phone: string;
 }
+
+export const MEMBER_RELATIONS = ['spouse', 'son', 'daughter'] as const;
+export type MemberRelation = (typeof MEMBER_RELATIONS)[number];
+
+/** A family member on the GHI family floater (the painter is always covered and is not listed). */
+export interface FamilyMember {
+  name: string;
+  relation: MemberRelation;
+  dob: string;
+}
+
+const isChild = (m: { relation: string }) => m.relation === 'son' || m.relation === 'daughter';
+
+/** YYYY-MM-DD `years` before `day` (same calendar day; 29 Feb falls back to 28 Feb). */
+function yearsBefore(day: string, years: number) {
+  const [y, m, d] = day.split('-').map(Number);
+  const dt = new Date(Date.UTC(y - years, m - 1, d));
+  if (dt.getUTCMonth() !== m - 1) dt.setUTCDate(0);
+  return dt.toISOString().slice(0, 10);
+}
+
+/** A child is covered while younger than config.kawach.maxChildAgeYears on `today`. */
+export const childAgedOut = (dob: string, today = todayIst()) => dob <= yearsBefore(today, config.kawach.maxChildAgeYears);
+
+const dob = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must be YYYY-MM-DD')
+  .refine((d) => !Number.isNaN(Date.parse(d)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, 'Invalid date of birth')
+  .refine((d) => d >= '1900-01-01', 'Invalid date of birth')
+  .refine((d) => d <= todayIst(), 'Date of birth cannot be in the future');
+
+export const familyMemberSchema = z.object({
+  name: z.string().trim().min(2, 'Member name must be 2–100 characters').max(100, 'Member name must be 2–100 characters'),
+  relation: z.enum(MEMBER_RELATIONS),
+  dob,
+});
+
+/** Family floater members: at most config.kawach.maxSpouses spouse and maxChildren children, children under maxChildAgeYears. */
+export const familyMembersSchema = z.array(familyMemberSchema)
+  .max(config.kawach.maxSpouses + config.kawach.maxChildren)
+  .superRefine((list, ctx) => {
+    const { maxSpouses, maxChildren, maxChildAgeYears } = config.kawach;
+    if (list.filter((m) => m.relation === 'spouse').length > maxSpouses) {
+      ctx.addIssue({ code: 'custom', message: `At most ${maxSpouses} spouse can be covered` });
+    }
+    if (list.filter(isChild).length > maxChildren) {
+      ctx.addIssue({ code: 'custom', message: `At most ${maxChildren} children can be covered` });
+    }
+    const today = todayIst();
+    list.forEach((m, i) => {
+      if (isChild(m) && childAgedOut(m.dob, today)) {
+        ctx.addIssue({ code: 'custom', path: [i, 'dob'], message: `${m.name}: children are covered until they turn ${maxChildAgeYears}` });
+      }
+    });
+  });
+
+/** "Spouse: Sunita Devi (1990-04-12); Son: Raju (2015-06-01)" — the insurer packet's members column. */
+export const formatMembers = (members: FamilyMember[] | null | undefined) =>
+  (members ?? []).map((m) => `${m.relation[0].toUpperCase()}${m.relation.slice(1)}: ${m.name} (${m.dob})`).join('; ');
 
 export async function getSettings(q: Queryable = pool) {
   const { rows } = await q.query(
@@ -26,7 +84,7 @@ export const todayIst = (now = new Date()) =>
 export const POLICY_SELECT = `
   SELECT k.id, k.status, k.card_member_id AS "cardMemberId", k.policy_number AS "policyNumber",
          k.coverage_amount AS "coverageAmount", k.annual_points_cost AS "annualPointsCost", k.auto_renew AS "autoRenew",
-         k.nominee_snapshot AS nominee, k.policy_document_name AS "documentName", k.policy_document_size AS "documentSize",
+         k.nominee_snapshot AS nominee, k.members, k.policy_document_name AS "documentName", k.policy_document_size AS "documentSize",
          (k.policy_document_path IS NOT NULL) AS "hasDocument",
          k.request_date AS "requestDate", k.forwarded_date AS "forwardedDate", k.issued_date AS "issuedDate",
          k.expiry_date AS "expiryDate", k.cancelled_at AS "cancelledAt", k.cancel_reason AS "cancelReason",
@@ -125,11 +183,22 @@ export async function painterKawach(painterId: string, q: Queryable = pool) {
     savedNominee: painter.nominee_name
       ? { name: painter.nominee_name, relation: painter.nominee_relation, phone: painter.nominee_phone }
       : null,
+    /** Pre-fills the family floater form: the members of the painter's latest policy, minus children who have aged out. */
+    savedMembers: ((last.rows[0]?.members ?? []) as FamilyMember[]).filter((m) => !(isChild(m) && childAgedOut(m.dob, today))),
+    memberLimits: {
+      maxSpouses: config.kawach.maxSpouses,
+      maxChildren: config.kawach.maxChildren,
+      maxChildAgeYears: config.kawach.maxChildAgeYears,
+    },
   };
 }
 
-/** PRD §7.4: deducts annual_points_cost and inserts a pending_submission application, atomically. */
-export async function applyKawach(painterId: string, nominee: Nominee) {
+/**
+ * PRD §7.4: deducts annual_points_cost and inserts a pending_submission application, atomically.
+ * `members` is the GHI family floater list; when omitted, a renewal keeps the renewed policy's members
+ * (children who have aged out are dropped) and a first enrolment covers the painter alone.
+ */
+export async function applyKawach(painterId: string, nominee: Nominee, members?: FamilyMember[]) {
   const id = await withTransaction(async (c) => {
     const p = await c.query(`SELECT id, name, phone, status, kyc_status, kyc_doc_type, city, region FROM painters WHERE id = $1 FOR UPDATE`, [painterId]);
     const painter = p.rows[0];
@@ -141,7 +210,7 @@ export async function applyKawach(painterId: string, nominee: Nominee) {
     if (open.rows[0]) throw new HttpError(409, 'application_in_progress', 'An application is already being processed.');
 
     const cur = await c.query(
-      `SELECT id, expiry_date FROM kawach_policies WHERE painter_id = $1 AND status = 'active' ORDER BY expiry_date DESC LIMIT 1`,
+      `SELECT id, expiry_date, members FROM kawach_policies WHERE painter_id = $1 AND status = 'active' ORDER BY expiry_date DESC LIMIT 1`,
       [painterId],
     );
     const current = cur.rows[0];
@@ -149,6 +218,8 @@ export async function applyKawach(painterId: string, nominee: Nominee) {
       throw new HttpError(409, 'already_covered', `You are covered until ${current.expiry_date}. Renewal opens ${config.kawach.renewWindowDays} days before that.`);
     }
 
+    const today = todayIst();
+    const family = members ?? ((current?.members ?? []) as FamilyMember[]).filter((m) => !(isChild(m) && childAgedOut(m.dob, today)));
     const settings = await getSettings(c);
     await c.query(`UPDATE painters SET nominee_name = $2, nominee_relation = $3, nominee_phone = $4 WHERE id = $1`,
       [painterId, nominee.name, nominee.relation, nominee.phone]);
@@ -161,9 +232,9 @@ export async function applyKawach(painterId: string, nominee: Nominee) {
       kycDocType: painter.kyc_doc_type,
     };
     const ins = await c.query(
-      `INSERT INTO kawach_policies (painter_id, coverage_amount, annual_points_cost, nominee_snapshot, renewal_of)
-       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-      [painterId, settings.coverageAmount, settings.annualPointsCost, JSON.stringify(snapshot), current?.id ?? null],
+      `INSERT INTO kawach_policies (painter_id, coverage_amount, annual_points_cost, nominee_snapshot, members, renewal_of)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [painterId, settings.coverageAmount, settings.annualPointsCost, JSON.stringify(snapshot), JSON.stringify(family), current?.id ?? null],
     );
     const pid = ins.rows[0].id as string;
     await movePoints(c, {
@@ -240,6 +311,30 @@ export async function issuePolicy(id: string, input: IssueInput, adminId: string
   });
   if (oldKey && oldKey !== input.document.key) await removeStored(oldKey);
   return loadPolicy(id);
+}
+
+/**
+ * HQ changes the sum insured on one policy (e.g. the insurer agreed a different cover for this painter).
+ * Allowed until the policy is cancelled or its cover has ended. Returns the previous amount for the audit trail.
+ */
+export async function updatePolicyCoverage(id: string, coverageAmount: number) {
+  const from = await withTransaction(async (c) => {
+    const { rows } = await c.query(
+      `SELECT status, coverage_amount, expiry_date < $2::date AS lapsed FROM kawach_policies WHERE id = $1 FOR UPDATE`,
+      [id, todayIst()],
+    );
+    const k = rows[0];
+    if (!k) throw new HttpError(404, 'not_found', 'Kawach application not found');
+    if (k.status === 'cancelled' || k.status === 'expired' || (k.status === 'active' && k.lapsed)) {
+      throw new HttpError(409, 'invalid_transition', `The cover of a ${k.status === 'cancelled' ? 'cancelled' : 'expired'} policy cannot be changed`);
+    }
+    if (Number(k.coverage_amount) === coverageAmount) {
+      throw new HttpError(400, 'validation_error', 'coverageAmount: The policy already has this cover');
+    }
+    await c.query(`UPDATE kawach_policies SET coverage_amount = $2, updated_at = NOW() WHERE id = $1`, [id, coverageAmount]);
+    return Number(k.coverage_amount);
+  });
+  return { from, policy: await loadPolicy(id) };
 }
 
 /** HQ cancels an application that cannot go ahead; the points come back to the painter. */

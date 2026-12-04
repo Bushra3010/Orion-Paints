@@ -5,7 +5,7 @@ import { verifyAccessToken, type AuthClaims, type Role } from '../lib/tokens.js'
 
 /** The PRD's 8 business modules, plus the Phase 4 control modules (fraud center, analytics, audit log, staff admin). */
 export const MODULES = ['dealers', 'painters', 'products', 'qrBatches', 'creditNotes', 'orders', 'lifeStore', 'kawach',
-  'fraud', 'analytics', 'audit', 'staff'] as const;
+  'fraud', 'analytics', 'audit', 'staff', 'schemes'] as const;
 export const ACTIONS = ['view', 'edit', 'approve', 'export'] as const;
 export type Module = (typeof MODULES)[number];
 export type Action = (typeof ACTIONS)[number];

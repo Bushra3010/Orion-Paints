@@ -6,7 +6,7 @@ import { HttpError } from '../lib/errors.js';
 import { currentMonth, fyLabel, MONTH_RE, monthLabel } from '../lib/periods.js';
 import { regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
 import { periodFor, productGaps, purchasedBySku, scannedBySku, totals } from '../services/consumption.js';
-import { postLedger, recomputeCredit } from '../services/ledger.js';
+import { billStatement, ledgerEntries, PAYMENT_MODE_LABEL, PAYMENT_MODES, postLedger, recomputeCredit } from '../services/ledger.js';
 
 export const adminDealersRouter = Router();
 adminDealersRouter.param('id', regionGuard(`SELECT region FROM dealers WHERE id = $1`));
@@ -207,32 +207,45 @@ adminDealersRouter.get('/:id/ledger', requirePermission('dealers', 'view'), asyn
   const id = z.string().uuid().parse(req.params.id);
   const d = await pool.query(`SELECT credit_limit, credit_available FROM dealers WHERE id = $1`, [id]);
   if (!d.rows[0]) throw new HttpError(404, 'not_found', 'Dealer not found');
-  const { rows } = await pool.query(
-    `SELECT id, entry_type AS type, amount, reference_no AS "referenceNo", description, created_at AS "createdAt",
-            SUM(amount) OVER (ORDER BY created_at, id) AS "runningBalance"
-     FROM dealer_ledger_entries WHERE dealer_id = $1 ORDER BY created_at DESC, id DESC LIMIT 200`,
-    [id],
-  );
+  const [entries, bills] = await Promise.all([ledgerEntries(pool, id), billStatement(pool, id)]);
   res.json({
     creditLimit: d.rows[0].credit_limit,
     creditAvailable: d.rows[0].credit_available,
     outstanding: Math.round((d.rows[0].credit_limit - d.rows[0].credit_available) * 100) / 100,
-    entries: rows,
+    entries,
+    ...bills,
+    paymentModes: PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_MODE_LABEL[m] })),
   });
 });
 
-/** Payment received from the dealer (cheque / NEFT): reduces outstanding and frees credit. */
+/**
+ * Payment / adjustment received from the dealer in one of four modes. With `billId` it clears that bill first;
+ * any excess (and any amount without a bill) clears the oldest open bills, like Tally's bill-wise adjustment.
+ */
 adminDealersRouter.post('/:id/payments', requirePermission('dealers', 'approve'), async (req, res) => {
   const id = z.string().uuid().parse(req.params.id);
-  const { amount, reference } = z
-    .object({ amount: z.number().positive().max(1_000_000_000).multipleOf(0.01), reference: z.string().trim().min(2).max(80) })
+  const body = z
+    .object({
+      amount: z.number().positive().max(1_000_000_000).multipleOf(0.01),
+      mode: z.enum(PAYMENT_MODES).default('bank'),
+      reference: z.string().trim().max(120).optional(),
+      billId: z.string().uuid().optional(),
+    })
+    .refine((b) => b.mode !== 'bank' || (b.reference?.length ?? 0) >= 4, { path: ['reference'], message: 'Enter the UTR / transaction details' })
     .parse(req.body);
+  const reference = body.reference || null;
   await withTransaction(async (c) => {
     const d = await c.query(`SELECT id FROM dealers WHERE id = $1 FOR UPDATE`, [id]);
     if (!d.rows[0]) throw new HttpError(404, 'not_found', 'Dealer not found');
-    await postLedger(c, { dealerId: id, type: 'payment', amount: -amount, referenceNo: reference, description: `Payment received · ${reference}`, createdBy: req.admin!.id });
-    await auditFromReq(req, { action: 'dealer.payment', entityType: 'dealer', entityId: id, metadata: { amount, reference } }, c);
+    const label = PAYMENT_MODE_LABEL[body.mode];
+    await postLedger(c, {
+      dealerId: id, type: 'payment', amount: -body.amount, referenceNo: reference, paymentMode: body.mode, applyToOrderId: body.billId ?? null,
+      description: body.mode === 'bank' ? `Payment received · ${label}${reference ? ` · ${reference}` : ''}` : `${label}${reference ? ` · ${reference}` : ''}`,
+      createdBy: req.admin!.id,
+    });
+    await auditFromReq(req, { action: 'dealer.payment', entityType: 'dealer', entityId: id,
+      metadata: { amount: body.amount, mode: body.mode, reference, billId: body.billId ?? null } }, c);
   });
   const updated = await pool.query(`SELECT credit_available AS "creditAvailable" FROM dealers WHERE id = $1`, [id]);
-  res.status(201).json(updated.rows[0]);
+  res.status(201).json({ ...updated.rows[0], ...(await billStatement(pool, id)) });
 });

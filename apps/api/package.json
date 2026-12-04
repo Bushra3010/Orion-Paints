@@ -13,7 +13,10 @@
     "seed": "tsx src/scripts/seed.ts",
     "test": "vitest run",
     "seed:demo": "tsx src/scripts/seed-demo.ts && tsx src/scripts/seed-phase3.ts",
-    "kawach:sweep": "tsx src/scripts/kawach-sweep.ts"
+    "seed:schemes": "tsx src/scripts/seed-schemes.ts",
+    "kawach:sweep": "tsx src/scripts/kawach-sweep.ts",
+    "cf:dev": "wrangler dev --port 8787",
+    "cf:deploy": "wrangler deploy"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -39,6 +42,7 @@
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.170.0"
   }
 }

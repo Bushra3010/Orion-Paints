@@ -39,13 +39,13 @@ if (checkerEmail && !(await pool.query(`SELECT 1 FROM internal_users WHERE email
 }
 
 const products = [
-  ['LUX20', 'Orion Royale Luxury Emulsion', 'Luxury Emulsion', '20 L', 'L', 20, 9800, 7900, 150, 300, '#FFB703'],
-  ['LUX10', 'Orion Royale Luxury Emulsion', 'Luxury Emulsion', '10 L', 'L', 10, 5100, 4100, 75, 150, '#FFB703'],
-  ['EXT20', 'Orion WeatherShield Exterior', 'Exterior Weatherproof', '20 L', 'L', 20, 8600, 6900, 120, 240, '#FB8500'],
-  ['PRM20', 'Orion SureBond Wall Primer', 'Primers & Undercoats', '20 L', 'L', 20, 3400, 2750, 50, 100, '#94A3B8'],
-  ['PUE04', 'Orion GlossGuard PU Enamel', 'PU Enamel', '4 L', 'L', 4, 2200, 1780, 40, 80, '#F43F5E'],
-  ['WPF20', 'Orion DampLock Waterproofing', 'Waterproofing', '20 L', 'L', 20, 7200, 5800, 100, 200, '#0EA5E9'],
-  ['PTY40', 'Orion SmoothCoat Wall Putty', 'Wall Putty', '40 Kg', 'Kg', 40, 1250, 990, 20, 40, '#E2E8F0'],
+  ['LUX20', 'Orion Royale Luxury Emulsion', 'Interior Luxury Emulsion', '20 L', 'L', 20, 9800, 7900, 150, 300, '#FFB703'],
+  ['LUX10', 'Orion Royale Luxury Emulsion', 'Interior Luxury Emulsion', '10 L', 'L', 10, 5100, 4100, 75, 150, '#FFB703'],
+  ['EXT20', 'Orion WeatherShield Exterior', 'Exterior Premium Emulsion', '20 L', 'L', 20, 8600, 6900, 120, 240, '#FB8500'],
+  ['PRM20', 'Orion SureBond Wall Primer', 'Other', '20 L', 'L', 20, 3400, 2750, 50, 100, '#94A3B8'],
+  ['PUE04', 'Orion GlossGuard PU Enamel', 'Hi-Gloss Enamel', '4 L', 'L', 4, 2200, 1780, 40, 80, '#F43F5E'],
+  ['WPF20', 'Orion DampLock Waterproofing', 'Other', '20 L', 'L', 20, 7200, 5800, 100, 200, '#0EA5E9'],
+  ['PTY40', 'Orion SmoothCoat Wall Putty', 'Other', '40 Kg', 'Kg', 40, 1250, 990, 20, 40, '#E2E8F0'],
 ];
 for (const p of products) {
   await pool.query(

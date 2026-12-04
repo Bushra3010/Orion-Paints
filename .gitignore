@@ -9,3 +9,9 @@ uploads/
 
 # Server-only secrets
 deploy/backup.env
+
+# Cloudflare local state and secrets
+.dev.vars
+.wrangler/
+.open-next/
+deploy/cloudflare/.env.cloudflare

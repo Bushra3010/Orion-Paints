@@ -57,7 +57,7 @@ export default function KawachPage() {
 
   return (
     <>
-      <PageHeader title="Orion Suraksha Kawach" subtitle="Painter insurance desk · applications → insurer desk → card issued"
+      <PageHeader title="Orion Suraksha Kawach" subtitle="Painter Group Health Insurance (GHI) · family floater (painter + spouse + children) · applications → insurer desk → card issued"
         actions={can('kawach', 'export') && (
           <a className={buttonClass('secondary')} href="/bff/api/admin/kawach/insurer-packet" download>⬇ Insurer packet (CSV)</a>
         )} />
@@ -116,7 +116,7 @@ export default function KawachPage() {
                     )}
                     <td className={`${td} min-w-44`}><button className="font-medium text-navy hover:underline">{p.painterName}</button><div className="font-mono text-xs text-slate-500">{p.painterPhone} · {p.painterCity}</div></td>
                     <td className={td}><Badge tone={p.kycStatus === 'verified' ? 'ok' : p.kycStatus === 'rejected' ? 'bad' : 'warn'}>{p.kycStatus}</Badge></td>
-                    <td className={`${td} text-xs`}>{p.nominee?.name ?? '—'}<div className="text-slate-500">{p.nominee?.relation}</div></td>
+                    <td className={`${td} text-xs`}>{p.nominee?.name ?? '—'}<div className="text-slate-500">{p.nominee?.relation}{p.members?.length ? ` · +${p.members.length} family` : ''}</div></td>
                     <td className={`${td} text-xs`}>{p.dealerName ?? '—'}</td>
                     <td className={`${td} whitespace-nowrap text-xs`}>{formatDateTime(p.requestDate)}{p.renewalOf && <div className="text-slate-500">Renewal</div>}</td>
                     <td className={`${td} text-right font-mono`}>{formatNum(p.annualPointsCost)}</td>
@@ -139,13 +139,14 @@ export default function KawachPage() {
 function PremiumCard({ settings, canEdit, onSaved }: { settings: KawachSettings | null; canEdit: boolean; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [cost, setCost] = useState('');
+  const [cover, setCover] = useState('');
   const [busy, setBusy] = useState(false);
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api('/admin/kawach/settings', { method: 'PATCH', body: { annualPointsCost: Number(cost) } });
-      toast(`Annual premium set to ${formatNum(Number(cost))} points for new enrolments and renewals`);
+      await api('/admin/kawach/settings', { method: 'PATCH', body: { annualPointsCost: Number(cost), coverageAmount: Number(cover) } });
+      toast(`Plan set to ${formatNum(Number(cost))} points/year for ${formatINR(Number(cover), true)} cover · applies to new enrolments and renewals`);
       setEditing(false);
       onSaved();
     } catch (err) {
@@ -154,25 +155,37 @@ function PremiumCard({ settings, canEdit, onSaved }: { settings: KawachSettings 
       setBusy(false);
     }
   }
+  function startEdit() {
+    if (!settings) return;
+    setCost(String(settings.annualPointsCost));
+    setCover(String(settings.coverageAmount));
+    setEditing(true);
+  }
   return (
     <div className="rounded-lg border border-mango bg-mango/10 p-4">
       <div className="flex items-start justify-between gap-2">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Annual premium</div>
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Annual premium · cover</div>
         {canEdit && settings && !editing && (
-          <button className="text-xs font-semibold text-amber-brand hover:underline" onClick={() => { setCost(String(settings.annualPointsCost)); setEditing(true); }}>Change</button>
+          <button className="text-xs font-semibold text-orange-ink hover:underline" onClick={startEdit}>Change</button>
         )}
       </div>
       {editing ? (
-        <form onSubmit={save} className="mt-1.5 flex items-end gap-1.5">
-          <Field label="Points per year" className="w-28"><Input autoFocus required type="number" min={1} step={1} value={cost} onChange={(e) => setCost(e.target.value)} className="font-mono" /></Field>
-          <Button type="submit" size="sm" variant="primary" disabled={busy}>Save</Button>
-          <Button type="button" size="sm" onClick={() => setEditing(false)}>✕</Button>
+        <form onSubmit={save} className="mt-1.5 space-y-1.5">
+          <div className="flex items-end gap-1.5">
+            <Field label="Points per year" className="w-28"><Input autoFocus required type="number" min={1} step={1} value={cost} onChange={(e) => setCost(e.target.value)} className="font-mono" /></Field>
+            <Field label="Family floater cover (₹)" className="w-36"><Input required type="number" min={10000} max={100000000} step={1} value={cover} onChange={(e) => setCover(e.target.value)} className="font-mono" /></Field>
+          </div>
+          <div className="text-[11px] text-slate-500">Applies to new enrolments and renewals only.</div>
+          <div className="flex gap-1.5">
+            <Button type="submit" size="sm" variant="primary" disabled={busy}>Save</Button>
+            <Button type="button" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
         </form>
       ) : (
         <>
           <div className="mt-1.5 font-mono text-xl font-bold text-navy">{settings ? `${formatNum(settings.annualPointsCost)} Pts` : '—'}</div>
           <div className="mt-1 text-xs text-slate-500">
-            {settings ? `${formatINR(settings.coverageAmount, true)} cover · helpline ${settings.helpline}` : ' '}
+            {settings ? `${formatINR(settings.coverageAmount, true)} GHI family floater · helpline ${settings.helpline}` : ' '}
             {settings?.updatedBy && <div>Changed {formatDate(settings.updatedAt)} by {settings.updatedBy}</div>}
           </div>
         </>

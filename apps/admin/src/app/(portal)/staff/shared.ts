@@ -14,4 +14,5 @@ export interface Meta {
 export const MODULE_LABEL: Record<string, string> = {
   dealers: 'Dealers', painters: 'Painters', products: 'Products', qrBatches: 'QR batches', creditNotes: 'Credit notes', orders: 'Orders',
   lifeStore: 'Life Store', kawach: 'Kawach', fraud: 'Fraud center', analytics: 'Analytics', audit: 'Audit log', staff: 'Staff admin',
+  schemes: 'Painter schemes',
 };

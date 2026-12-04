@@ -130,7 +130,11 @@ for (const [i, stage] of [[0, 'active'], [5, 'submitted_to_insurer'], [6, 'pendi
   const p = painters[i];
   if (!p) continue;
   await tryDo(async () => {
-    const k = await applyKawach(p.id, nominee(p));
+    const first = p.name.split(' ')[0];
+    const k = await applyKawach(p.id, nominee(p), [
+      { name: `${first}'s spouse`, relation: 'spouse', dob: '1990-05-14' },
+      { name: `${first}'s son`, relation: 'son', dob: '2014-08-02' },
+    ]);
     policies++;
     if (stage === 'pending_submission') return;
     await forwardToInsurer([k.id], admin);
@@ -139,7 +143,7 @@ for (const [i, stage] of [[0, 'active'], [5, 'submitted_to_insurer'], [6, 'pendi
       const policy = `OSK/2026/DEMO/${String(1001 + i)}`;
       const pdf = demoPdf('Orion Suraksha Kawach - Policy Schedule (DEMO)', [
         `Policy number: ${policy}`, `Card member ID: ${member}`, `Insured: ${p.name} (${p.phone})`,
-        'Sum insured: Rs 5,00,000 - personal accident cover', 'Claim helpline: 1800-102-ORION', 'Demo document generated for local development.',
+        'Group Health Insurance (GHI) - family floater: painter, spouse and children', 'Sum insured: Rs 5,00,000 (family floater)', 'Claim helpline: 1800-102-ORION', 'Demo document generated for local development.',
       ]);
       const key = await saveFile('kawach', '.pdf', pdf);
       await issuePolicy(k.id, { cardMemberId: member, policyNumber: policy, document: { key, name: `${member}.pdf`, size: pdf.length } }, admin);

@@ -7,6 +7,7 @@ import { HttpError } from '../lib/errors.js';
 import { csvRow, money, toPaise } from '../lib/export.js';
 import { currentMonth, MONTH_RE, monthEnded, monthLabel } from '../lib/periods.js';
 import { regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
+import { autoPostCreditNotes, cnPeriodLabel, cnSettings } from '../services/creditNotes.js';
 import { postLedger } from '../services/ledger.js';
 import { tallyXml } from '../services/tally.js';
 
@@ -16,15 +17,17 @@ type CnStatus = 'draft' | 'under_verification' | 'approved' | 'exported_to_tally
 const APPROVED_OR_LATER: CnStatus[] = ['approved', 'exported_to_tally', 'cn_issued', 'reconciled', 'closed'];
 
 /**
- * Month-end workflow. "submit" is the maker step (Accounts verifies the scans), "approve" the checker
- * step — done by a different person whose INR approval limit covers the amount.
+ * Daily Party CN workflow (one CN per dealer per day; a few older CNs are monthly). "submit" is the maker step
+ * (Accounts verifies the scans), "approve" the checker step — done by a different person whose INR approval limit
+ * covers the amount. Approving posts the CN on the dealer's party ledger straight away; in auto mode
+ * (cn_settings) finished days are approved and posted without a person (services/creditNotes.ts).
  */
 const ACTIONS = {
   submit: { from: ['draft', 'disputed'], to: 'under_verification', perm: 'edit', label: 'Submit for verification' },
   send_back: { from: ['under_verification'], to: 'draft', perm: 'edit', label: 'Send back to draft' },
   approve: { from: ['under_verification'], to: 'approved', perm: 'approve', label: 'Approve CN' },
   dispute: { from: ['draft', 'under_verification', 'approved'], to: 'disputed', perm: 'edit', label: 'Mark disputed' },
-  issue: { from: ['approved', 'exported_to_tally'], to: 'cn_issued', perm: 'approve', label: 'Post on party ledger (CN issued)' },
+  issue: { from: ['approved', 'exported_to_tally'], to: 'cn_issued', perm: 'approve', label: 'Mark CN issued to dealer' },
   reconcile: { from: ['cn_issued'], to: 'reconciled', perm: 'edit', label: 'Mark reconciled' },
   close: { from: ['reconciled'], to: 'closed', perm: 'edit', label: 'Close' },
 } as const satisfies Record<string, { from: CnStatus[]; to: CnStatus; perm: 'edit' | 'approve'; label: string }>;
@@ -32,6 +35,7 @@ type ActionName = keyof typeof ACTIONS;
 
 const CN_SELECT = `SELECT cn.id, cn.cn_number AS "cnNumber", cn.dealer_id AS "dealerId", d.name AS "dealerName", d.code AS "dealerCode",
   d.region, d.city, d.state, d.address AS "dealerAddress", d.phone AS "dealerPhone", cn.reconciliation_month AS month,
+  cn.cn_date::text AS date, cn.period_kind AS "periodKind", cn.posted_at AS "postedAt", cn.auto_posted AS "autoPosted",
   cn.total_scans AS "totalScans", cn.valid_scans AS "validScans", cn.rejected_scans AS "rejectedScans",
   cn.total_coupon_cash_value AS "totalCash", cn.adjustments, cn.adjustment_reason AS "adjustmentReason",
   cn.approved_amount AS "approvedAmount", cn.status, cn.dispute_reason AS "disputeReason",
@@ -47,17 +51,24 @@ const CN_SELECT = `SELECT cn.id, cn.cn_number AS "cnNumber", cn.dealer_id AS "de
 interface CnRow {
   id: string; status: CnStatus; month: string; totalCash: number; adjustments: number; approvedAmount: number; verifiedBy: string | null;
   totalScans: number; validScans: number; rejectedScans: number; dealerId: string; cnNumber: string; dealerName: string; dealerCode: string;
+  date: string; periodKind: 'day' | 'month'; postedAt: string | null;
   [k: string]: unknown;
 }
 
 /** Amount the CN is worth now: locked approved amount once approved, otherwise the provisional total. */
 const cnAmount = (cn: CnRow) => (APPROVED_OR_LATER.includes(cn.status) ? cn.approvedAmount : Math.round((cn.totalCash + cn.adjustments) * 100) / 100);
 
+/** Today's business date (IST), YYYY-MM-DD. */
+const todayIst = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: config.timezone });
+/** A daily CN can be verified once its day is over; a legacy monthly CN once its month is over. */
+const periodEnded = (cn: CnRow) => (cn.periodKind === 'month' ? monthEnded(cn.month) : cn.date < todayIst());
+
 function blockers(cn: CnRow, action: ActionName, admin: AdminUser): string | null {
   const a = ACTIONS[action];
   if (!(a.from as readonly string[]).includes(cn.status)) return `Not available while the CN is ${cn.status.replace(/_/g, ' ')}`;
   if (!admin.permissions.creditNotes?.[a.perm]) return `Requires permission creditNotes.${a.perm}`;
-  if (action === 'submit' && !monthEnded(cn.month)) return `${monthLabel(cn.month)} is still open — scans are still coming in`;
+  if (action === 'submit' && !periodEnded(cn)) return `${cnPeriodLabel(cn)} is still open — scans are still coming in`;
+  if (action === 'dispute' && cn.postedAt) return 'Already posted on the party ledger — correct it with a ledger adjustment';
   if (action === 'approve') {
     const amount = cnAmount(cn);
     if (cn.verifiedBy === admin.id) return 'Maker-checker: the person who submitted this CN cannot approve it';
@@ -69,6 +80,8 @@ function blockers(cn: CnRow, action: ActionName, admin: AdminUser): string | nul
 
 const withActions = (cn: CnRow, admin: AdminUser) => ({
   ...cn,
+  periodLabel: cnPeriodLabel(cn),
+  periodOpen: !periodEnded(cn),
   cnAmount: cnAmount(cn),
   actions: (Object.keys(ACTIONS) as ActionName[])
     .filter((k) => (ACTIONS[k].from as readonly string[]).includes(cn.status))
@@ -83,6 +96,26 @@ async function getCn(id: string): Promise<CnRow> {
 }
 
 const monthParam = z.string().regex(MONTH_RE, 'Use YYYY-MM');
+const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+/** A period filter: one month, or a day / date range (from–to, inclusive). */
+const periodQuery = z.object({ month: monthParam.optional(), from: dateParam.optional(), to: dateParam.optional() })
+  .refine((p) => !(p.from && p.to) || p.from <= p.to, { path: ['to'], message: 'to must be on or after from' });
+type Period = z.infer<typeof periodQuery>;
+function periodWhere(p: Period, params: unknown[]): string[] {
+  const w: string[] = [];
+  if (p.month) { params.push(p.month); w.push(`cn.reconciliation_month = $${params.length}`); }
+  if (p.from) { params.push(p.from); w.push(`cn.cn_date >= $${params.length}::date`); }
+  if (p.to) { params.push(p.to); w.push(`cn.cn_date <= $${params.length}::date`); }
+  return w;
+}
+const fmtDay = (d: string) => cnPeriodLabel({ periodKind: 'day', date: d, month: d.slice(0, 7) });
+function periodLabel(p: Period): string {
+  if (p.from && p.to && p.from === p.to) return fmtDay(p.from);
+  if (p.from || p.to) return `${p.from ? fmtDay(p.from) : 'start'} to ${p.to ? fmtDay(p.to) : 'today'}`;
+  return p.month ? monthLabel(p.month) : 'all dates';
+}
+const periodSlug = (p: Period) => (p.from || p.to ? `${p.from ?? 'start'}_to_${p.to ?? 'today'}` : p.month ?? 'all');
 
 // Region-restricted staff cannot open, act on or export another region's credit notes.
 adminCreditNotesRouter.param('id', regionGuard(`SELECT d.region FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = $1`));
@@ -93,18 +126,32 @@ adminCreditNotesRouter.get('/months', requirePermission('creditNotes', 'view'), 
   res.json({ months: [...months].sort().reverse().map((m) => ({ month: m, label: monthLabel(m), open: !monthEnded(m) })) });
 });
 
+adminCreditNotesRouter.get('/settings', requirePermission('creditNotes', 'view'), async (_req, res) => {
+  res.json({ settings: await cnSettings() });
+});
+
+/** approval ↔ auto posting. Switching to auto posts every finished day still waiting (disputed ones excepted). */
+adminCreditNotesRouter.patch('/settings', requirePermission('creditNotes', 'approve'), async (req, res) => {
+  const { postingMode } = z.object({ postingMode: z.enum(['approval', 'auto']) }).parse(req.body);
+  const before = await cnSettings();
+  await pool.query(`UPDATE cn_settings SET posting_mode = $1, updated_by = $2, updated_at = NOW() WHERE id = 1`, [postingMode, req.admin!.id]);
+  await auditFromReq(req, { action: 'cn.settings', entityType: 'cn_settings', entityId: null, metadata: { from: before.postingMode, to: postingMode } });
+  const posted = await autoPostCreditNotes();
+  res.json({ settings: await cnSettings(), autoPosted: posted });
+});
+
 adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async (req, res) => {
-  const q = z.object({
+  await autoPostCreditNotes();
+  const raw = z.object({
     month: z.union([monthParam, z.literal('all')]).default('all'),
+    from: dateParam.optional(),
+    to: dateParam.optional(),
     search: z.string().trim().max(80).optional(),
     status: z.string().max(30).optional(),
   }).parse(req.query);
-  const where: string[] = [];
+  const q = { ...raw, month: raw.month === 'all' ? undefined : raw.month };
   const params: unknown[] = [];
-  if (q.month !== 'all') {
-    params.push(q.month);
-    where.push(`cn.reconciliation_month = $${params.length}`);
-  }
+  const where: string[] = periodWhere(periodQuery.parse({ month: q.month, from: q.from, to: q.to }), params);
   if (q.search) {
     params.push(`%${q.search}%`);
     where.push(`(d.name ILIKE $${params.length} OR d.code ILIKE $${params.length} OR cn.cn_number ILIKE $${params.length})`);
@@ -119,7 +166,7 @@ adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async 
     where.push(`d.region = $${params.length}`);
   }
   const { rows } = await pool.query(
-    `${CN_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cn.reconciliation_month DESC, d.name`,
+    `${CN_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cn.cn_date DESC, d.name LIMIT 2000`,
     params,
   );
   const list = rows.map((r: CnRow) => withActions(r, req.admin!));
@@ -144,15 +191,22 @@ adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async 
       approvedAmount: summary.approvedPaise / 100, pendingAmount: summary.pendingPaise / 100,
     },
     approvalLimit: req.admin!.approval_limit,
+    settings: await cnSettings(),
+    today: todayIst(),
   });
 });
 
-/** Monthly Party Credit Note Reconciliation Sheet for direct party-ledger posting. */
+/** Party Credit Note Reconciliation Sheet for a day, a date range or a month (direct party-ledger posting). */
 adminCreditNotesRouter.get('/export-sheet', requirePermission('creditNotes', 'export'), async (req, res) => {
-  const { month } = z.object({ month: monthParam }).parse(req.query);
-  const { rows } = await pool.query(`${CN_SELECT} WHERE cn.reconciliation_month = $1 AND ($2::text IS NULL OR d.region = $2::text) ORDER BY d.name`,
-    [month, regionScope(req.admin)]);
-  const header = ['Party Ledger Name', 'Dealer Code', 'Region', 'City', 'Reconciliation Month', 'CN Number', 'Total Scans', 'Valid Coupons',
+  const period = periodQuery.parse(req.query);
+  if (!period.month && !period.from && !period.to) throw new HttpError(400, 'validation_error', 'Choose a day, a date range or a month');
+  const params: unknown[] = [];
+  const where = periodWhere(period, params);
+  params.push(regionScope(req.admin));
+  where.push(`($${params.length}::text IS NULL OR d.region = $${params.length}::text)`);
+  const { rows } = await pool.query(`${CN_SELECT} WHERE ${where.join(' AND ')} ORDER BY cn.cn_date, d.name`, params);
+  const month = periodSlug(period);
+  const header = ['Party Ledger Name', 'Dealer Code', 'Region', 'City', 'CN Date', 'Reconciliation Month', 'CN Number', 'Total Scans', 'Valid Coupons',
     'Rejected Coupons', 'Total Coupon Cash (INR)', 'Adjustments (INR)', 'Adjustment Reason', 'CN Amount (INR)', 'Amount Basis',
     'Posting Status', 'Tally Voucher Ref', 'Verified By', 'Approved By', 'Approved At'];
   const t = { scans: 0, valid: 0, rejected: 0, cash: 0, adj: 0, cn: 0, approved: 0 };
@@ -161,49 +215,54 @@ adminCreditNotesRouter.get('/export-sheet', requirePermission('creditNotes', 'ex
     const approved = APPROVED_OR_LATER.includes(r.status);
     t.scans += r.totalScans as number; t.valid += r.validScans as number; t.rejected += r.rejectedScans as number;
     t.cash += toPaise(r.totalCash); t.adj += toPaise(r.adjustments); t.cn += toPaise(amt); if (approved) t.approved += toPaise(amt);
-    return csvRow([r.dealerName, r.dealerCode, r.region, r.city, r.month, r.cnNumber, r.totalScans, r.validScans, r.rejectedScans,
+    return csvRow([r.dealerName, r.dealerCode, r.region, r.city, r.periodKind === 'month' ? `${r.month} (monthly)` : r.date, r.month, r.cnNumber, r.totalScans, r.validScans, r.rejectedScans,
       money(r.totalCash), money(r.adjustments), r.adjustmentReason ?? '', money(amt), approved ? 'Approved (locked)' : 'Provisional',
       r.status, r.tallyVoucherRef ?? '', r.verifiedByName ?? '', r.approvedByName ?? '',
       r.approvedAt ? new Date(r.approvedAt as string).toISOString() : '']);
   });
   const csv = [
-    csvRow([`Orion Paints — Monthly Party Credit Note Reconciliation Sheet — ${monthLabel(month)}`]),
+    csvRow([`Orion Paints — Party Credit Note Reconciliation Sheet — ${periodLabel(period)}`]),
     csvRow(header),
     ...lines,
-    csvRow(['TOTAL', '', '', '', month, `${rows.length} parties`, t.scans, t.valid, t.rejected, money(t.cash / 100), money(t.adj / 100), '',
+    csvRow(['TOTAL', '', '', '', '', month, `${rows.length} credit notes`, t.scans, t.valid, t.rejected, money(t.cash / 100), money(t.adj / 100), '',
       money(t.cn / 100), '', '', '', '', '', '']),
-    csvRow(['TOTAL APPROVED (matches Tally export)', '', '', '', month, '', '', '', '', '', '', '', money(t.approved / 100)]),
+    csvRow(['TOTAL APPROVED (matches Tally export)', '', '', '', '', month, '', '', '', '', '', '', '', money(t.approved / 100)]),
   ].join('\r\n');
-  await auditFromReq(req, { action: 'cn.export_sheet', entityType: 'credit_note_month', entityId: month });
+  await auditFromReq(req, { action: 'cn.export_sheet', entityType: 'credit_note_period', entityId: month });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="orion-party-cn-sheet-${month}.csv"`);
   res.send('﻿' + csv + '\r\n'); // BOM so Excel opens ₹ and names correctly
 });
 
 /**
- * Tally export for a month: every approved, non-zero CN not yet exported. Marks them exported_to_tally
- * in the same transaction, so a CN can never be exported twice by accident.
+ * Tally export for a day, date range or month: every approved, non-zero CN not yet exported. Marks them
+ * exported_to_tally in the same transaction, so a CN can never be exported twice by accident.
  */
 adminCreditNotesRouter.post('/tally-export', requirePermission('creditNotes', 'export'), async (req, res) => {
-  const { month } = z.object({ month: monthParam }).parse(req.body);
+  const period = periodQuery.parse(req.body ?? {});
+  if (!period.month && !period.from && !period.to) throw new HttpError(400, 'validation_error', 'Choose a day, a date range or a month');
+  const month = periodSlug(period);
   const { xml, count } = await withTransaction(async (c) => {
+    const params: unknown[] = [];
+    const where = periodWhere(period, params);
+    params.push(regionScope(req.admin));
+    where.push(`($${params.length}::text IS NULL OR d.region = $${params.length}::text)`);
     const { rows } = await c.query(
-      `SELECT cn.id, cn.cn_number, cn.reconciliation_month, cn.valid_scans, cn.approved_amount, d.name, d.code
+      `SELECT cn.id, cn.cn_number, cn.reconciliation_month, cn.cn_date::text AS date, cn.period_kind, cn.valid_scans, cn.approved_amount, d.name, d.code
        FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id
-       WHERE cn.reconciliation_month = $1 AND cn.status = 'approved' AND cn.approved_amount > 0
-         AND ($2::text IS NULL OR d.region = $2::text)
-       ORDER BY d.name FOR UPDATE OF cn`,
-      [month, regionScope(req.admin)],
+       WHERE ${where.join(' AND ')} AND cn.status = 'approved' AND cn.approved_amount > 0
+       ORDER BY cn.cn_date, d.name FOR UPDATE OF cn`,
+      params,
     );
-    if (!rows.length) throw new HttpError(409, 'nothing_to_export', `No approved credit notes waiting for Tally export in ${monthLabel(month)}`);
+    if (!rows.length) throw new HttpError(409, 'nothing_to_export', `No approved credit notes waiting for Tally export for ${periodLabel(period)}`);
     const out = tallyXml(rows.map((r) => ({ cnNumber: r.cn_number, dealerName: r.name, dealerCode: r.code, month: r.reconciliation_month,
-      validScans: r.valid_scans, approvedAmount: r.approved_amount })));
+      date: r.period_kind === 'day' ? r.date : undefined, validScans: r.valid_scans, approvedAmount: r.approved_amount })));
     await c.query(
       `UPDATE dealer_credit_notes SET status = 'exported_to_tally', tally_export_status = 'exported', tally_voucher_ref = cn_number,
               exported_at = NOW(), updated_at = NOW() WHERE id = ANY($1::uuid[])`,
       [rows.map((r) => r.id)],
     );
-    await auditFromReq(req, { action: 'cn.tally_export', entityType: 'credit_note_month', entityId: month,
+    await auditFromReq(req, { action: 'cn.tally_export', entityType: 'credit_note_period', entityId: month,
       metadata: { count: rows.length, total: out.totalPaise / 100, cnNumbers: rows.map((r) => r.cn_number) } }, c);
     return { xml: out.xml, count: rows.length };
   });
@@ -215,7 +274,7 @@ adminCreditNotesRouter.post('/tally-export', requirePermission('creditNotes', 'e
 
 adminCreditNotesRouter.get('/:id', requirePermission('creditNotes', 'view'), async (req, res) => {
   const cn = await getCn(z.string().uuid().parse(req.params.id));
-  res.json({ creditNote: withActions(cn, req.admin!), monthLabel: monthLabel(cn.month), monthOpen: !monthEnded(cn.month) });
+  res.json({ creditNote: withActions(cn, req.admin!), monthLabel: cnPeriodLabel(cn), monthOpen: !periodEnded(cn) });
 });
 
 /** Every scan behind the CN: the transaction-level proof Accounts verifies. */
@@ -230,9 +289,10 @@ adminCreditNotesRouter.get('/:id/scans', requirePermission('creditNotes', 'view'
      LEFT JOIN qr_codes qc ON qc.id = s.qr_code_id
      LEFT JOIN products pr ON pr.id = qc.product_id
      LEFT JOIN qr_batches b ON b.id = qc.batch_id
-     WHERE s.dealer_id = $1 AND to_char(s.scanned_at AT TIME ZONE $2, 'YYYY-MM') = $3
+     WHERE s.dealer_id = $1 AND CASE WHEN $4 = 'month' THEN to_char(s.scanned_at AT TIME ZONE $2, 'YYYY-MM') = $3
+                                     ELSE (s.scanned_at AT TIME ZONE $2)::date = $5::date END
      ORDER BY s.scanned_at`,
-    [cn.dealerId, config.timezone, cn.month],
+    [cn.dealerId, config.timezone, cn.month, cn.periodKind, cn.date],
   );
   res.json({ scans: rows });
 });
@@ -242,7 +302,7 @@ adminCreditNotesRouter.get('/:id/tally-xml', requirePermission('creditNotes', 'e
   if (!APPROVED_OR_LATER.includes(cn.status)) throw new HttpError(409, 'not_approved', 'Only approved credit notes can be exported to Tally');
   if (cn.approvedAmount <= 0) throw new HttpError(409, 'zero_amount', 'A zero-value credit note has no Tally voucher');
   const { xml } = tallyXml([{ cnNumber: cn.cnNumber as string, dealerName: cn.dealerName as string, dealerCode: cn.dealerCode as string,
-    month: cn.month, validScans: cn.validScans as number, approvedAmount: cn.approvedAmount }]);
+    month: cn.month, date: cn.periodKind === 'day' ? cn.date : undefined, validScans: cn.validScans as number, approvedAmount: cn.approvedAmount }]);
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${cn.cnNumber}.xml"`);
   res.send(xml);
@@ -283,13 +343,23 @@ async function runAction(req: Request, id: string, action: ActionName, reason?: 
     if (action === 'submit') { add('verified_by', req.admin!.id); sets.push('verified_at = NOW()'); }
     if (action === 'send_back' || action === 'dispute') { sets.push('approved_by = NULL', 'approved_at = NULL', 'approved_amount = 0'); }
     if (action === 'dispute') add('dispute_reason', reason);
-    if (action === 'approve') { add('approved_by', req.admin!.id); add('approved_amount', cnAmount(cn)); sets.push('approved_at = NOW()'); }
+    // Approval posts the CN on the party ledger at once (once only); "issue" then just records the CN sent to the
+    // dealer, posting only for older CNs approved before approval started to post.
+    const post = async (amount: number) => {
+      if (cn.postedAt || amount <= 0) return;
+      await c.query(`SELECT id FROM dealers WHERE id = $1 FOR UPDATE`, [cn.dealerId]);
+      await postLedger(c, { dealerId: cn.dealerId as string, type: 'credit_note', amount: -amount, referenceId: id,
+        referenceNo: cn.cnNumber as string, description: `Credit note ${cn.cnNumber} · coupons ${cnPeriodLabel(cn)}`, createdBy: req.admin!.id });
+      sets.push('posted_at = NOW()');
+    };
+    if (action === 'approve') {
+      const amount = cnAmount(cn);
+      add('approved_by', req.admin!.id); add('approved_amount', amount); sets.push('approved_at = NOW()');
+      await post(amount);
+    }
     if (action === 'issue') {
       sets.push('issued_at = NOW()');
-      if (cn.approvedAmount > 0) {
-        await postLedger(c, { dealerId: cn.dealerId as string, type: 'credit_note', amount: -cn.approvedAmount, referenceId: id,
-          referenceNo: cn.cnNumber as string, description: `Credit note ${cn.cnNumber} · coupons ${monthLabel(cn.month)}`, createdBy: req.admin!.id });
-      }
+      await post(cn.approvedAmount);
     }
     await c.query(`UPDATE dealer_credit_notes SET ${sets.join(', ')} WHERE id = $1`, params);
     await auditFromReq(req, { action: `cn.${action}`, entityType: 'credit_note', entityId: id,
@@ -312,4 +382,29 @@ adminCreditNotesRouter.patch('/:id/approve', requirePermission('creditNotes', 'a
   const id = z.string().uuid().parse(req.params.id);
   await runAction(req, id, 'approve');
   res.json({ creditNote: withActions(await getCn(id), req.admin!) });
+});
+
+/** Run one workflow action on many daily CNs (e.g. submit or approve a whole day). Each CN succeeds or fails alone. */
+adminCreditNotesRouter.post('/bulk-actions', requirePermission('creditNotes', 'view'), async (req, res) => {
+  const { action, ids } = z.object({
+    action: z.enum(['submit', 'approve', 'send_back', 'issue']),
+    ids: z.array(z.string().uuid()).min(1).max(500),
+  }).parse(req.body);
+  const region = regionScope(req.admin);
+  const allowed = region
+    ? new Set((await pool.query(`SELECT cn.id FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = ANY($1::uuid[]) AND d.region = $2`,
+      [ids, region])).rows.map((r) => r.id))
+    : null;
+  let done = 0;
+  const failed: { id: string; reason: string }[] = [];
+  for (const id of ids) {
+    if (allowed && !allowed.has(id)) { failed.push({ id, reason: 'Credit note not found' }); continue; }
+    try {
+      await runAction(req, id, action);
+      done++;
+    } catch (e) {
+      failed.push({ id, reason: (e as Error).message });
+    }
+  }
+  res.json({ done, failed });
 });

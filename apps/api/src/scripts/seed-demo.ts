@@ -85,9 +85,9 @@ await withTransaction(async (c) => {
         const lines = skus.filter(() => rnd() < 0.7).map((sku) => ({ p: P[sku], q: Math.max(1, Math.round(int(4, 18) * scale)) }));
         if (!lines.length) lines.push({ p: P[skus[0]], q: 6 });
         const subtotal = lines.reduce((a, l) => a + l.q * l.p.dealer_price, 0);
-        const gst = Math.round(subtotal * config.orders.gstRate * 100) / 100;
-        const freight = subtotal >= config.orders.freeFreightAbove ? 0 : config.orders.freightFlat;
-        const grand = Math.round((subtotal + gst + freight) * 100) / 100;
+        const gst = 0;
+        const freight = 0;
+        const grand = Math.round(subtotal * 100) / 100;
         const created = at(m, int(2, 20), int(10, 17));
         const status = k >= 1 ? 'delivered' : pick(['submitted', 'processing', 'dispatched']);
         const seq = (await c.query(`SELECT nextval('factory_order_seq') AS n`)).rows[0].n;
@@ -181,14 +181,18 @@ await withTransaction(async (c) => {
         }
       }
       await c.query(`UPDATE qr_batches SET redeemed_count = redeemed_count + $2 WHERE id = $1`, [b.rows[0].id, valid]);
+      // One Party CN per dealer per day, built from the day's scans.
       await c.query(
-        `INSERT INTO dealer_credit_notes (cn_number, dealer_id, reconciliation_month, total_scans, valid_scans, rejected_scans, total_coupon_cash_value)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (dealer_id, reconciliation_month) DO UPDATE SET
-           total_scans = dealer_credit_notes.total_scans + EXCLUDED.total_scans, valid_scans = dealer_credit_notes.valid_scans + EXCLUDED.valid_scans,
-           rejected_scans = dealer_credit_notes.rejected_scans + EXCLUDED.rejected_scans,
-           total_coupon_cash_value = dealer_credit_notes.total_coupon_cash_value + EXCLUDED.total_coupon_cash_value`,
-        [`CN-${m.replace('-', '')}-${d.code}`, d.id, m, valid + rejected, valid, rejected, valid * 150],
+        `INSERT INTO dealer_credit_notes (cn_number, dealer_id, reconciliation_month, cn_date, total_scans, valid_scans, rejected_scans, total_coupon_cash_value)
+         SELECT 'CN-' || to_char(day, 'YYYYMMDD') || '-' || $2::text, $1, to_char(day, 'YYYY-MM'), day, COUNT(*),
+                COUNT(*) FILTER (WHERE status = 'valid'), COUNT(*) FILTER (WHERE status = 'rejected'),
+                COALESCE(SUM(cash_paid) FILTER (WHERE status = 'valid'), 0)
+         FROM (SELECT status, cash_paid, (scanned_at AT TIME ZONE 'Asia/Kolkata')::date AS day FROM qr_scans
+               WHERE dealer_id = $1 AND to_char(scanned_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') = $3) s
+         GROUP BY day
+         ON CONFLICT (dealer_id, cn_date) DO UPDATE SET total_scans = EXCLUDED.total_scans, valid_scans = EXCLUDED.valid_scans,
+           rejected_scans = EXCLUDED.rejected_scans, total_coupon_cash_value = EXCLUDED.total_coupon_cash_value`,
+        [d.id, d.code, m],
       );
     }
   }

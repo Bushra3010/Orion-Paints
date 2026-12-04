@@ -1,6 +1,14 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "rootDir": "src" },
-  "include": ["src"],
-  "exclude": ["src/scripts/dev-db.ts"]
+  "compilerOptions": {
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/cloudflare.d.ts",
+    "src/scripts/dev-db.ts",
+    "src/worker.ts"
+  ]
 }

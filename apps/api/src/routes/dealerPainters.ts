@@ -38,8 +38,10 @@ dealerPaintersRouter.get('/dashboard', async (req, res) => {
        FROM qr_scans WHERE dealer_id = $1 AND scanned_at >= ${MONTH_START}`,
       [id],
     ),
-    pool.query(`SELECT cn_number AS "cnNumber", status, total_coupon_cash_value + adjustments AS amount FROM dealer_credit_notes
-                WHERE dealer_id = $1 AND reconciliation_month = $2`, [id, month]),
+    // Daily CNs: the month's total, with the latest day's CN number and status.
+    pool.query(`SELECT (ARRAY_AGG(cn_number ORDER BY cn_date DESC))[1] AS "cnNumber", (ARRAY_AGG(status ORDER BY cn_date DESC))[1] AS status,
+                       SUM(total_coupon_cash_value + adjustments) AS amount, COUNT(*)::int AS days
+                FROM dealer_credit_notes WHERE dealer_id = $1 AND reconciliation_month = $2 HAVING COUNT(*) > 0`, [id, month]),
     pool.query(
       `SELECT p.id, p.name, COUNT(*)::int AS scans, COALESCE(SUM(CASE WHEN pr.unit = 'L' THEN pr.pack_volume_litres END), 0) AS litres
        FROM qr_scans s JOIN painters p ON p.id = s.painter_id JOIN qr_codes qc ON qc.id = s.qr_code_id JOIN products pr ON pr.id = qc.product_id
@@ -56,7 +58,7 @@ dealerPaintersRouter.get('/dashboard', async (req, res) => {
     ),
     pool.query(
       `SELECT id, order_number AS "orderNumber", status, grand_total AS "grandTotal", dispatch_docket AS "dispatchDocket", created_at AS "createdAt"
-       FROM factory_orders WHERE dealer_id = $1 AND status IN ('submitted', 'processing', 'dispatched') ORDER BY created_at DESC LIMIT 5`,
+       FROM factory_orders WHERE dealer_id = $1 AND status IN ('backorder', 'submitted', 'processing', 'dispatched') ORDER BY created_at DESC LIMIT 5`,
       [id],
     ),
   ]);

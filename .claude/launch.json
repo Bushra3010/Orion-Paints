@@ -3,17 +3,21 @@
   "configurations": [
     {
       "name": "api",
-      "runtimeExecutable": "npm",
+      "runtimeExecutable": "env",
       "runtimeArgs": [
+        "PORT=4000",
+        "npm",
         "run",
         "dev:api"
       ],
-      "port": 3000
+      "port": 4000
     },
     {
       "name": "admin",
-      "runtimeExecutable": "npm",
+      "runtimeExecutable": "env",
       "runtimeArgs": [
+        "ORION_API_URL=http://127.0.0.1:4000/api/v1",
+        "npm",
         "run",
         "dev:admin"
       ],
@@ -21,12 +25,32 @@
     },
     {
       "name": "app",
-      "runtimeExecutable": "npm",
+      "runtimeExecutable": "env",
       "runtimeArgs": [
+        "ORION_API_URL=http://127.0.0.1:4000/api/v1",
+        "npm",
         "run",
         "dev:app"
       ],
       "port": 3002
+    },
+    {
+      "name": "app-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/app && NEXT_PUBLIC_DEMO_STATIC=true npx next dev -p 3012"
+      ],
+      "port": 3012
+    },
+    {
+      "name": "admin-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/admin && NEXT_PUBLIC_DEMO_STATIC=true npx next dev -p 3011"
+      ],
+      "port": 3011
     }
   ]
 }

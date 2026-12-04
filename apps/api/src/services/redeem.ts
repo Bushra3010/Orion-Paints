@@ -60,6 +60,8 @@ interface Evaluated {
   product: { name: string; sku: string; packSize: string };
   painter: { id: string; name: string; phone: string };
   month: string;
+  /** Business day (IST) of the scan, YYYY-MM-DD: the daily Party CN it rolls into. */
+  day: string;
 }
 
 /**
@@ -72,7 +74,8 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
 
   // Dealer status is re-read here (not taken from the JWT/session) so an HQ hold applies instantly.
   const d = await q.query(
-    `SELECT status, region, to_char(NOW() AT TIME ZONE $2, 'YYYY-MM') AS month FROM dealers WHERE id = $1`,
+    `SELECT status, region, to_char(NOW() AT TIME ZONE $2, 'YYYY-MM') AS month, to_char(NOW() AT TIME ZONE $2, 'YYYY-MM-DD') AS day
+     FROM dealers WHERE id = $1`,
     [dealerId, config.timezone],
   );
   const dealer = d.rows[0];
@@ -122,6 +125,7 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
     product: { name: qr.product_name, sku: qr.sku, packSize: qr.pack_size },
     painter: { id: painter.id, name: painter.name, phone: painter.phone },
     month: dealer.month,
+    day: dealer.day,
   };
 }
 
@@ -151,12 +155,13 @@ export async function validateScan(dealer: DealerAccount, input: ScanInput) {
   }
 }
 
-const cnNumber = (month: string, dealerCode: string) => `CN-${month.replace('-', '')}-${dealerCode}`;
+/** One Party CN per dealer per day, e.g. CN-20261205-DLR-JPR-001. */
+const cnNumber = (day: string, dealerCode: string) => `CN-${day.replace(/-/g, '')}-${dealerCode}`;
 
 const CN_UPSERT = `
-  INSERT INTO dealer_credit_notes (cn_number, dealer_id, reconciliation_month, total_scans, valid_scans, rejected_scans, total_coupon_cash_value)
-  VALUES ($1, $2, $3, 1, $4, $5, $6)
-  ON CONFLICT (dealer_id, reconciliation_month) DO UPDATE SET
+  INSERT INTO dealer_credit_notes (cn_number, dealer_id, cn_date, reconciliation_month, total_scans, valid_scans, rejected_scans, total_coupon_cash_value)
+  VALUES ($1, $2, $3::date, to_char($3::date, 'YYYY-MM'), 1, $4, $5, $6)
+  ON CONFLICT (dealer_id, cn_date) DO UPDATE SET
     total_scans = dealer_credit_notes.total_scans + 1,
     valid_scans = dealer_credit_notes.valid_scans + EXCLUDED.valid_scans,
     rejected_scans = dealer_credit_notes.rejected_scans + EXCLUDED.rejected_scans,
@@ -168,14 +173,14 @@ const CN_UPSERT = `
  */
 async function recordRejection(dealer: DealerAccount, input: ScanInput, rej: Rejection): Promise<void> {
   await withTransaction(async (c) => {
-    const m = await c.query(`SELECT to_char(NOW() AT TIME ZONE $1, 'YYYY-MM') AS month`, [config.timezone]);
+    const m = await c.query(`SELECT to_char(NOW() AT TIME ZONE $1, 'YYYY-MM-DD') AS day`, [config.timezone]);
     await c.query(
       `INSERT INTO qr_scans (qr_code_id, qr_serial, painter_id, dealer_id, status, rejection_reason, device_fingerprint, latitude, longitude)
        VALUES ($1, $2, (SELECT id FROM painters WHERE id = $3), $4, 'rejected', $5, $6, $7, $8)`,
       [rej.ctx.qrCodeId ?? null, (rej.ctx.serial ?? input.tokenOrSerial).slice(0, 80), rej.ctx.painterId ?? null, dealer.id,
        rej.code, input.deviceId ?? null, input.lat ?? null, input.lng ?? null],
     );
-    await c.query(CN_UPSERT, [cnNumber(m.rows[0].month, dealer.code), dealer.id, m.rows[0].month, 0, 1, 0]);
+    await c.query(CN_UPSERT, [cnNumber(m.rows[0].day, dealer.code), dealer.id, m.rows[0].day, 0, 1, 0]);
     const fraud = REJECTIONS[rej.code].fraud;
     if (fraud) {
       await c.query(
@@ -286,9 +291,9 @@ export async function redeemScan(dealer: DealerAccount, input: ScanInput, ip: st
          `${e.product.name} ${e.product.packSize} · ${e.qr.serial} · at ${dealer.name}`],
       );
 
-      // 5b. Roll the scan into this dealer's Credit Note draft for the month.
-      const cn = cnNumber(e.month, dealer.code);
-      await c.query(CN_UPSERT, [cn, dealer.id, e.month, 1, 0, e.qr.cash]);
+      // 5b. Roll the scan into this dealer's Party Credit Note for the day.
+      const cn = cnNumber(e.day, dealer.code);
+      await c.query(CN_UPSERT, [cn, dealer.id, e.day, 1, 0, e.qr.cash]);
 
       await audit(
         { actorId: dealer.id, actorRole: 'dealer', action: 'qr.redeem', entityType: 'qr_code', entityId: e.qr.id, ip,
@@ -308,6 +313,7 @@ export async function redeemScan(dealer: DealerAccount, input: ScanInput, ip: st
         dealer: { id: dealer.id, code: dealer.code, name: dealer.name, city: dealer.city },
         creditNoteNumber: cn,
         creditNoteMonth: e.month,
+        creditNoteDate: e.day,
       };
     });
   } catch (err) {

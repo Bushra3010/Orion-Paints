@@ -16,36 +16,35 @@ beforeAll(async () => {
 afterAll(() => pool.end());
 
 const order = (token: string, items: { productId: string; quantity: number }[]) =>
-  api().post('/api/v1/dealer/orders').set(bearer(token)).send({ items, deliveryAddress: 'Plot 12, MI Road, Jaipur 302001', paymentTerms: 'Net 30' });
+  api().post('/api/v1/dealer/orders').set(bearer(token)).send({ items, deliveryAddress: 'Plot 12, MI Road, Jaipur 302001' });
 const setOrder = (id: string, body: Record<string, unknown>, token = admin.token) =>
   api().patch(`/api/v1/admin/orders/${id}`).set(bearer(token)).send(body);
 const credit = async (dealerId: string) => (await pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [dealerId])).rows[0].credit_available;
 
 describe('factory orders', () => {
-  it('prices at dealer price + 18% GST + freight, and reserves credit', async () => {
+  it('prices at dealer price only (no GST or freight) and reserves credit', async () => {
     const dealer = await createDealer({ creditLimit: 500_000 });
     const s = await loginByOtp(dealer.phone);
     const quote = await api().post('/api/v1/dealer/orders/quote').set(bearer(s.accessToken)).send({ items: [{ productId: product.id, quantity: 5 }] });
-    expect(quote.body).toMatchObject({ subtotal: 39_500, taxGst: 7110, freight: 1500, grandTotal: 48_110, withinCredit: true });
+    expect(quote.body).toMatchObject({ subtotal: 39_500, taxGst: 0, freight: 0, grandTotal: 39_500, withinCredit: true });
 
     const res = await order(s.accessToken, [{ productId: product.id, quantity: 5 }]);
     expect(res.status).toBe(201);
-    expect(res.body.order).toMatchObject({ status: 'submitted', subtotal: 39_500, taxGst: 7110, freight: 1500, grandTotal: 48_110 });
+    expect(res.body.order).toMatchObject({ status: 'submitted', subtotal: 39_500, taxGst: 0, freight: 0, grandTotal: 39_500, paymentTerms: 'Net 30' });
     expect(res.body.order.orderNumber).toMatch(/^ORD-\d{4}-\d+$/);
     expect(res.body.order.items[0]).toMatchObject({ quantity: 5, unitPrice: 7900, lineTotal: 39_500 });
-    expect(await credit(dealer.id)).toBe(500_000 - 48_110);
+    expect(await credit(dealer.id)).toBe(500_000 - 39_500);
 
-    // Free freight at ₹1,00,000 subtotal and above.
     const big = await order(s.accessToken, [{ productId: product.id, quantity: 13 }]);
-    expect(big.body.order).toMatchObject({ subtotal: 102_700, freight: 0, grandTotal: 121_186 });
+    expect(big.body.order).toMatchObject({ subtotal: 102_700, freight: 0, grandTotal: 102_700 });
   });
 
   it('refuses an order above available credit and writes nothing', async () => {
     const dealer = await createDealer({ creditLimit: 50_000 });
     const s = await loginByOtp(dealer.phone);
-    const res = await order(s.accessToken, [{ productId: product.id, quantity: 6 }]);
+    const res = await order(s.accessToken, [{ productId: product.id, quantity: 7 }]);
     expect(res.status).toBe(422);
-    expect(res.body.error).toMatchObject({ code: 'credit_limit_exceeded', details: { creditAvailable: 50_000, grandTotal: 57_432 } });
+    expect(res.body.error).toMatchObject({ code: 'credit_limit_exceeded', details: { creditAvailable: 50_000, grandTotal: 55_300 } });
     expect((await pool.query(`SELECT COUNT(*)::int AS n FROM factory_orders WHERE dealer_id = $1`, [dealer.id])).rows[0].n).toBe(0);
     expect(await credit(dealer.id)).toBe(50_000);
   });
@@ -54,9 +53,9 @@ describe('factory orders', () => {
     const dealer = await createDealer({ creditLimit: 100_000 });
     const s = await loginByOtp(dealer.phone);
     const results = await Promise.all(Array.from({ length: 5 }, () => order(s.accessToken, [{ productId: product.id, quantity: 5 }])));
-    expect(results.filter((r) => r.status === 201)).toHaveLength(2); // 2 × 48,110 fits in 1,00,000; a third does not
+    expect(results.filter((r) => r.status === 201)).toHaveLength(2); // 2 × 39,500 fits in 1,00,000; a third does not
     expect(results.filter((r) => r.status === 422)).toHaveLength(3);
-    expect(await credit(dealer.id)).toBe(100_000 - 2 * 48_110);
+    expect(await credit(dealer.id)).toBe(100_000 - 2 * 39_500);
   });
 
   it('runs the dispatch lifecycle with docket, blocks going backwards, and cancelling releases credit', async () => {
@@ -114,11 +113,11 @@ describe('factory orders', () => {
   it('payments and credit-limit changes re-derive available credit from the ledger', async () => {
     const dealer = await createDealer({ creditLimit: 200_000 });
     const s = await loginByOtp(dealer.phone);
-    await order(s.accessToken, [{ productId: product.id, quantity: 5 }]); // 48,110
+    await order(s.accessToken, [{ productId: product.id, quantity: 5 }]); // 39,500
     const pay = await api().post(`/api/v1/admin/dealers/${dealer.id}/payments`).set(bearer(admin.token)).send({ amount: 20_000, reference: 'NEFT-UTR-0091' });
-    expect(pay.body.creditAvailable).toBe(200_000 - 48_110 + 20_000);
+    expect(pay.body.creditAvailable).toBe(200_000 - 39_500 + 20_000);
     await api().patch(`/api/v1/admin/dealers/${dealer.id}`).set(bearer(admin.token)).send({ creditLimit: 300_000 });
-    expect(await credit(dealer.id)).toBe(300_000 - 28_110);
+    expect(await credit(dealer.id)).toBe(300_000 - 19_500);
   });
 });
 
@@ -143,7 +142,7 @@ describe('dealers and Maal Khapat', () => {
 
   it('reports dispatched litres per dealer and flags territory product gaps', async () => {
     const putty = (await api().post('/api/v1/admin/products').set(bearer(admin.token)).send({
-      sku: `PTY${Date.now() % 100000}`, name: 'Test Putty', category: 'Wall Putty', packSize: '40 Kg', unit: 'Kg', packVolumeLitres: 40,
+      sku: `PTY${Date.now() % 100000}`, name: 'Test Putty', category: 'Other', packSize: '40 Kg', unit: 'Kg', packVolumeLitres: 40,
       mrp: 1250, dealerPrice: 990, defaultCashValue: 20, defaultPointsValue: 40,
     })).body.product;
     const [a, b, c] = await Promise.all([createDealer({ region: 'Central' }), createDealer({ region: 'Central' }), createDealer({ region: 'Central' })]);
@@ -178,7 +177,7 @@ describe('dealers and Maal Khapat', () => {
   });
 });
 
-describe('monthly party credit notes', () => {
+describe('daily party credit notes', () => {
   async function dealerWithScans(n: number, name?: string) {
     const dealer = await createDealer({ name });
     const painter = await createPainter(dealer.id);
@@ -197,14 +196,14 @@ describe('monthly party credit notes', () => {
   const act = (id: string, action: string, token: string, reason?: string) =>
     api().post(`/api/v1/admin/credit-notes/${id}/actions`).set(bearer(token)).send({ action, ...(reason ? { reason } : {}) });
 
-  it('a month still in progress cannot be submitted', async () => {
+  it('today\'s CN cannot be submitted while the day is still open', async () => {
     const { cnId } = await dealerWithScans(2);
     const res = await act(cnId, 'submit', admin.token);
     expect(res.status).toBe(409);
     expect(res.body.error.message).toMatch(/still open/);
   });
 
-  it('runs maker-checker approval with limits, locks the amount, exports once to Tally and posts to the party ledger', async () => {
+  it('runs maker-checker approval with limits, posts to the party ledger on approval, and exports once to Tally', async () => {
     const { dealer, cnId } = await dealerWithScans(4);
     await backdateToPreviousMonth(dealer.id, PREV);
 
@@ -233,8 +232,12 @@ describe('monthly party credit notes', () => {
     expect(tooBig.body.error.message).toMatch(/approval limit/);
 
     const checker = await createAdmin({ creditNotes: { view: true, approve: true, export: true } }, { approvalLimit: 50_000 });
+    const creditBefore = await credit(dealer.id);
     const approved = await api().patch(`/api/v1/admin/credit-notes/${cnId}/approve`).set(bearer(checker.token));
     expect(approved.body.creditNote).toMatchObject({ status: 'approved', approvedAmount: 450 });
+    expect(approved.body.creditNote.postedAt).toBeTruthy();
+    expect(await credit(dealer.id)).toBe(creditBefore + 450); // posted on the party ledger straight away
+    expect((await act(cnId, 'dispute', admin.token, 'Too late')).status).toBe(409); // posted CNs are corrected by adjustment
     expect((await api().patch(`/api/v1/admin/credit-notes/${cnId}/adjustment`).set(bearer(admin.token)).send({ adjustments: 0, reason: 'try' })).status).toBe(409);
 
     const xml = await api().post('/api/v1/admin/credit-notes/tally-export').set(bearer(checker.token)).send({ month: PREV });
@@ -247,10 +250,9 @@ describe('monthly party credit notes', () => {
     const again = await api().post('/api/v1/admin/credit-notes/tally-export').set(bearer(checker.token)).send({ month: PREV });
     expect(again.status === 409 || !again.text.includes(detail.body.creditNote.cnNumber)).toBe(true);
 
-    const creditBefore = await credit(dealer.id);
     expect((await act(cnId, 'issue', checker.token)).body.creditNote.status).toBe('cn_issued');
-    expect(await credit(dealer.id)).toBe(creditBefore + 450);
-    expect((await act(cnId, 'issue', checker.token)).status).toBe(409); // posted once only
+    expect(await credit(dealer.id)).toBe(creditBefore + 450); // not posted a second time
+    expect((await act(cnId, 'issue', checker.token)).status).toBe(409);
     await act(cnId, 'reconcile', admin.token);
     expect((await act(cnId, 'close', admin.token)).body.creditNote.status).toBe('closed');
   });
@@ -260,7 +262,6 @@ describe('monthly party credit notes', () => {
     await backdateToPreviousMonth(dealer.id, PREV);
     const maker = await createAdmin();
     await act(cnId, 'submit', maker.token);
-    await act(cnId, 'approve', admin.token);
     expect((await act(cnId, 'dispute', admin.token)).status).toBe(400);
     const d = await act(cnId, 'dispute', admin.token, 'Dealer claims 2 more scans');
     expect(d.body.creditNote).toMatchObject({ status: 'disputed', approvedAmount: 0, disputeReason: 'Dealer claims 2 more scans' });

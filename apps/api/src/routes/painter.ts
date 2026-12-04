@@ -5,7 +5,7 @@ import { pool } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { readStored } from '../lib/storage.js';
-import { applyKawach, painterKawach } from '../services/kawach.js';
+import { applyKawach, familyMembersSchema, painterKawach } from '../services/kawach.js';
 import { checkout, loadRewardOrder, REWARD_ORDER_SELECT } from '../services/lifeStore.js';
 
 /** Painter mode of the unified mobile app (PRD §4.3). Every route is scoped to the signed-in painter. */
@@ -175,10 +175,12 @@ painterRouter.post('/kawach/apply', async (req, res) => {
       relation: z.string().trim().min(2).max(60),
       phone,
     }),
+    /** GHI family floater (spouse, children). Omitted on a renewal = keep the previous policy's members. */
+    members: familyMembersSchema.optional(),
   }).parse(req.body);
-  const policy = await applyKawach(req.painter!.id, body.nominee);
+  const policy = await applyKawach(req.painter!.id, body.nominee, body.members);
   await audit({ actorId: req.painter!.id, actorRole: 'painter', action: 'kawach.apply', entityType: 'kawach_policy', entityId: policy.id,
-    ip: req.ip ?? null, metadata: { points: policy.annualPointsCost } });
+    ip: req.ip ?? null, metadata: { points: policy.annualPointsCost, members: policy.members.length } });
   res.status(201).json({ policy, kawach: await painterKawach(req.painter!.id) });
 });
 

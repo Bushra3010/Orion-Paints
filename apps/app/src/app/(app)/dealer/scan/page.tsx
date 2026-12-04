@@ -115,7 +115,7 @@ export default function ScanPage() {
 
   return (
     <div className="space-y-4 p-4">
-      <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 shadow-card">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-slate-500">Painter</div>
           <div className="truncate font-bold text-navy">{painter.name}</div>
@@ -178,14 +178,14 @@ function PainterPicker({ onPick }: { onPick: (p: Painter) => void }) {
   const { data } = useApi<{ painters: Painter[] }>(`/dealer/painters${q ? `?search=${encodeURIComponent(q)}` : ''}`);
   return (
     <div className="space-y-3 p-4">
-      <h1 className="text-xl font-extrabold text-navy">Who brought the coupon?</h1>
+      <h1 className="page-title">Who brought the coupon?</h1>
       <Input type="search" autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search painter by name or mobile" aria-label="Search painter" />
       <ul className="space-y-2">
         {data?.painters.map((p) => {
           const blocked = p.status !== 'active' || p.kycStatus === 'rejected';
           return (
             <li key={p.id}>
-              <button onClick={() => onPick(p)} className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200 active:ring-amber-brand">
+              <button onClick={() => onPick(p)} className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200 shadow-card active:ring-amber-brand">
                 <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-navy text-sm font-bold text-mango">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-navy">{p.name}</span><span className="block font-mono text-xs text-slate-500">{p.phone} · {p.city}</span></span>
                 {blocked ? <Badge tone="bad">{p.status !== 'active' ? 'On hold' : 'KYC rejected'}</Badge> : p.kycStatus === 'pending' ? <Badge tone="warn">KYC pending</Badge> : null}

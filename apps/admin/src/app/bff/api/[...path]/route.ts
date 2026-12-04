@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { DEMO_STATIC, readOnly, recorded } from '@/demo/store';
 import { ACCESS_COOKIE, API_URL, clearSessionCookies, isSameOrigin, REFRESH_COOKIE, refreshSession, setSessionCookies } from '@/lib/session';
 
 type Ctx = { params: Promise<{ path: string[] }> };
@@ -10,13 +11,21 @@ type Ctx = { params: Promise<{ path: string[] }> };
  */
 async function forward(req: Request, { params }: Ctx) {
   const { path } = await params;
-  // Admin API, plus the public Life Store product images so the catalogue can show them.
-  const allowed = path[0] === 'admin' || (req.method === 'GET' && path[0] === 'life-store' && path[1] === 'images' && path.length === 3);
+  // Admin API, plus the public Life Store product images and scheme banners so the pages can show them.
+  const allowed = path[0] === 'admin'
+    || (req.method === 'GET' && (path[0] === 'life-store' || path[0] === 'schemes') && path[1] === 'images' && path.length === 3);
   if (!allowed || path.some((p) => p === '..' || p === '.' || p.includes('/'))) {
     return NextResponse.json({ error: { code: 'not_found', message: 'Route not found' } }, { status: 404 });
   }
   if (req.method !== 'GET' && !isSameOrigin(req)) {
     return NextResponse.json({ error: { code: 'forbidden', message: 'Cross-site request' } }, { status: 403 });
+  }
+
+  if (DEMO_STATIC) {
+    // UI demo: answer from recorded sample data; nothing is ever written.
+    if (!(await cookies()).has(ACCESS_COOKIE)) return NextResponse.json({ error: { code: 'unauthorized', message: 'Sign in' } }, { status: 401 });
+    const url = new URL(req.url);
+    return req.method === 'GET' ? recorded('GET', url, `/${path.join('/')}`) : readOnly();
   }
 
   const jar = await cookies();

@@ -1,6 +1,6 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -40,15 +40,20 @@ async function findMobileAccount(phone: string): Promise<{ role: 'dealer' | 'pai
 
 // Coarse per-IP guards in front of the precise per-phone / per-account rules below.
 // (In-memory, so per PM2 worker; Nginx carries the cluster-wide limit.)
-const ipLimiter = (max: number) =>
-  rateLimit({
-    windowMs: 10 * 60_000,
-    limit: max,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: () => config.env === 'test',
-    message: { error: { code: 'rate_limited', message: 'Too many requests, try again later' } },
-  });
+/** Cloudflare Workers forbid timers at load time (the in-memory limiter's cleanup); there the edge rate-limit rule applies. */
+const onWorkers = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+
+const ipLimiter = (max: number): RequestHandler =>
+  onWorkers
+    ? (_req, _res, next) => next()
+    : rateLimit({
+        windowMs: 10 * 60_000,
+        limit: max,
+        standardHeaders: true,
+        legacyHeaders: false,
+        skip: () => config.env === 'test',
+        message: { error: { code: 'rate_limited', message: 'Too many requests, try again later' } },
+      });
 
 authRouter.post('/otp/send', ipLimiter(30), async (req, res) => {
   const { phone } = z.object({ phone: phoneSchema }).parse(req.body);
@@ -75,7 +80,7 @@ authRouter.post('/otp/send', ipLimiter(30), async (req, res) => {
     sent: true,
     expiresInSeconds: config.otp.ttlMinutes * 60,
     // Never present in production: lets the app and tests run before an SMS gateway is connected.
-    ...(config.isProd ? {} : { devOtp: otp }),
+    ...(config.isProd && !config.demoMode ? {} : { devOtp: otp }),
   });
 });
 

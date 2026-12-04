@@ -7,14 +7,16 @@ import { useT, type Key } from '@/lib/i18n';
 import { num } from '@/lib/format';
 import { PainterProvider, usePainter } from './painter';
 import { DealerShell } from './DealerShell';
+import { BottomNav, BrandMark, headerClass } from './BottomNav';
+import type { IconName } from './icons';
 import { Toaster } from './ui';
 
-const NAV: { href: string; key: Key; icon: string }[] = [
-  { href: '/', key: 'nav.home', icon: '⌂' },
-  { href: '/wallet', key: 'nav.wallet', icon: '◎' },
-  { href: '/store', key: 'nav.store', icon: '✦' },
-  { href: '/kawach', key: 'nav.kawach', icon: '⛨' },
-  { href: '/activity', key: 'nav.activity', icon: '☰' },
+const NAV: { href: string; key: Key; icon: IconName }[] = [
+  { href: '/', key: 'nav.home', icon: 'home' },
+  { href: '/wallet', key: 'nav.wallet', icon: 'wallet' },
+  { href: '/store', key: 'nav.store', icon: 'gift' },
+  { href: '/kawach', key: 'nav.kawach', icon: 'shield' },
+  { href: '/activity', key: 'nav.activity', icon: 'list' },
 ];
 
 /**
@@ -40,14 +42,15 @@ function PainterChrome({ children }: { children: ReactNode }) {
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg bg-canvas sm:shadow-2xl">
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-navy px-4 py-2.5 text-white">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-mango font-black text-navy">O</span>
-          <span className="font-extrabold">Orion</span>
+      <header className={headerClass}>
+        <Link href="/" className="flex min-h-11 items-center gap-2 rounded-xl focus-visible:outline-3 focus-visible:outline-mango">
+          <BrandMark />
+          <span className="text-lg font-black tracking-tight">Orion<span className="text-amber-brand">.</span></span>
         </Link>
         <div className="flex items-center gap-2">
           {me && (
-            <Link href="/wallet" className="rounded-full bg-white/10 px-3 py-1.5 font-mono text-sm font-bold text-mango">
+            <Link href="/wallet" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/10 px-3.5 font-mono text-sm font-bold text-mango ring-1 ring-mango/30 transition-colors hover:bg-white/15 focus-visible:outline-3 focus-visible:outline-mango">
+              <span aria-hidden className="h-2 w-2 rounded-full bg-amber-brand" />
               {num(me.painter.rewardPoints)} {t('common.pts')}
             </Link>
           )}
@@ -56,19 +59,7 @@ function PainterChrome({ children }: { children: ReactNode }) {
 
       <main className="pb-nav">{children}</main>
 
-      <nav aria-label="Main" className="safe-bottom fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-slate-200 bg-white">
-        <ul className="grid grid-cols-5">
-          {NAV.map((n) => (
-            <li key={n.href}>
-              <Link href={n.href} aria-current={active(n.href) ? 'page' : undefined}
-                className={`flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${active(n.href) ? 'text-amber-brand' : 'text-slate-500'}`}>
-                <span aria-hidden className={`grid h-8 w-12 place-items-center rounded-full text-xl ${active(n.href) ? 'bg-mango/20' : ''}`}>{n.icon}</span>
-                {t(n.key)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <BottomNav items={NAV.map((n) => ({ href: n.href, label: t(n.key), icon: n.icon }))} isActive={active} />
       <Toaster />
     </div>
   );

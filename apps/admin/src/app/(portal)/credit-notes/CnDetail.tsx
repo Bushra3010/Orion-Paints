@@ -15,6 +15,12 @@ export interface Scan {
 
 const APPROVED = ['approved', 'exported_to_tally', 'cn_issued', 'reconciled', 'closed'];
 
+/** "Posted to ledger" / "Auto-posted" once the CN has been credited on the dealer's party ledger. */
+export function PostedBadge({ cn }: { cn: Pick<CreditNote, 'postedAt' | 'autoPosted'> }) {
+  if (!cn.postedAt) return null;
+  return <Badge tone={cn.autoPosted ? 'info' : 'ok'}>{cn.autoPosted ? 'Auto-posted' : 'Posted to ledger'}</Badge>;
+}
+
 export function CnDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const can = useCan();
   const [cn, setCn] = useState<CreditNote | null>(null);
@@ -64,17 +70,30 @@ export function CnDetail({ id, onClose, onChanged }: { id: string; onClose: () =
   }
 
   return (
-    <Modal open wide title={cn ? `${cn.cnNumber}` : 'Credit note'} onClose={onClose}>
+    <Modal open wide title={cn ? `${cn.cnNumber}${cn.periodLabel ? ` · ${cn.periodLabel}` : ''}` : 'Credit note'} onClose={onClose}>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {!cn ? <Spinner /> : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="font-semibold text-navy">{cn.dealerName}</div>
-              <div className="text-xs text-slate-500">{cn.dealerCode} · {cn.city}, {cn.state} · {monthName(cn.month)}</div>
+              <div className="text-xs text-slate-500">{cn.dealerCode} · {cn.city}, {cn.state} · {cn.periodKind === 'month' ? 'Month' : 'Day'}: <strong className="text-ink">{cn.periodLabel ?? monthName(cn.month)}</strong></div>
             </div>
-            <Badge tone={statusTone(cn.status)}>{cn.status}</Badge>
+            <div className="flex flex-wrap gap-1">
+              <Badge tone={statusTone(cn.status)}>{cn.status}</Badge>
+              <PostedBadge cn={cn} />
+            </div>
           </div>
+          {cn.periodOpen && (
+            <Alert tone="warn">{cn.periodKind === 'month' ? 'This month' : 'This day'} is still in progress — counter scans keep adding to this CN. It can be submitted once {cn.periodKind === 'month' ? 'the month' : 'the day'} ends.</Alert>
+          )}
+          {cn.postedAt ? (
+            <Alert tone="ok">{cn.autoPosted ? 'Auto-posted' : 'Posted'} to {cn.dealerName}’s party ledger on {formatDateTime(cn.postedAt)} as a credit of {formatINR(cn.approvedAmount)}. Corrections now need a ledger adjustment.</Alert>
+          ) : APPROVED.includes(cn.status) && cn.approvedAmount <= 0 ? (
+            <p className="text-xs text-slate-500">Zero-value CN — nothing to post on the party ledger.</p>
+          ) : !APPROVED.includes(cn.status) && cn.actions.some((a) => a.action === 'approve') ? (
+            <p className="text-xs text-slate-600">Approving posts this CN to the dealer’s party ledger straight away.</p>
+          ) : null}
 
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
@@ -93,7 +112,8 @@ export function CnDetail({ id, onClose, onChanged }: { id: string; onClose: () =
             <li>Verified (maker): {cn.verifiedByName ? `${cn.verifiedByName} · ${formatDateTime(cn.verifiedAt)}` : '—'}</li>
             <li>Approved (checker): {cn.approvedByName ? `${cn.approvedByName} · ${formatDateTime(cn.approvedAt)}` : '—'}</li>
             <li>Tally export: {cn.exportedAt ? `${formatDateTime(cn.exportedAt)} · ${cn.tallyVoucherRef}` : '—'}</li>
-            <li>Posted on party ledger: {cn.issuedAt ? formatDateTime(cn.issuedAt) : '—'}</li>
+            <li>Posted on party ledger: {cn.postedAt ? `${formatDateTime(cn.postedAt)}${cn.autoPosted ? ' · automatic' : ''}` : 'Not yet'}</li>
+            <li>CN issued to dealer: {cn.issuedAt ? formatDateTime(cn.issuedAt) : '—'}</li>
           </ul>
 
           <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
@@ -134,7 +154,7 @@ export function CnDetail({ id, onClose, onChanged }: { id: string; onClose: () =
           )}
 
           <div>
-            <h3 className="mb-2 text-sm font-semibold text-navy">Scans in this credit note</h3>
+            <h3 className="mb-2 text-sm font-semibold text-navy">Scans in this credit note{scans ? ` (${scans.length})` : ''}</h3>
             {!scans ? <Spinner /> : (
               <div className="max-h-72 overflow-y-auto rounded-md border border-slate-100">
                 <table className="w-full text-xs">

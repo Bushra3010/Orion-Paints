@@ -17,7 +17,7 @@ export interface PricedOrder {
   totalVolume: { litres: number; kg: number };
 }
 
-/** Prices a cart at current dealer prices. GST (18%) applies to goods; freight is a flat charge waived above a threshold. */
+/** Prices a cart at current dealer prices. The order total is the dealer-price subtotal (no GST or freight lines). */
 export async function priceCart(q: Queryable, items: CartItem[]): Promise<PricedOrder> {
   const merged = new Map<string, number>();
   for (const it of items) merged.set(it.productId, (merged.get(it.productId) ?? 0) + it.quantity);
@@ -42,14 +42,12 @@ export async function priceCart(q: Queryable, items: CartItem[]): Promise<Priced
     lines.push({ productId, sku: p.sku, name: p.name, packSize: p.pack_size, unit: p.unit, packVolume: p.pack_volume_litres,
       quantity, unitPrice: p.dealer_price, lineTotal: linePaise / 100 });
   }
-  const gstPaise = Math.round(subtotalPaise * config.orders.gstRate);
-  const freightPaise = subtotalPaise >= toPaise(config.orders.freeFreightAbove) ? 0 : toPaise(config.orders.freightFlat);
   return {
     lines,
     subtotal: subtotalPaise / 100,
-    taxGst: gstPaise / 100,
-    freight: freightPaise / 100,
-    grandTotal: (subtotalPaise + gstPaise + freightPaise) / 100,
+    taxGst: 0,
+    freight: 0,
+    grandTotal: subtotalPaise / 100,
     totalVolume: volume,
   };
 }
@@ -66,7 +64,7 @@ export async function nextOrderNumber(q: Queryable): Promise<string> {
 export async function placeOrder(
   c: PoolClient,
   dealerId: string,
-  input: { items: CartItem[]; deliveryAddress: string; paymentTerms: string; repeatOf?: string | null },
+  input: { items: CartItem[]; deliveryAddress: string; paymentTerms?: string; repeatOf?: string | null },
   ip: string | null,
 ) {
   const d = await c.query(`SELECT id, name, status, credit_available FROM dealers WHERE id = $1 FOR UPDATE`, [dealerId]);
@@ -85,7 +83,7 @@ export async function placeOrder(
   const o = await c.query(
     `INSERT INTO factory_orders (order_number, dealer_id, subtotal, tax_gst, freight, grand_total, payment_terms, delivery_address, repeat_of)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-    [orderNumber, dealerId, priced.subtotal, priced.taxGst, priced.freight, priced.grandTotal, input.paymentTerms, input.deliveryAddress, input.repeatOf ?? null],
+    [orderNumber, dealerId, priced.subtotal, priced.taxGst, priced.freight, priced.grandTotal, input.paymentTerms ?? config.orders.defaultPaymentTerms, input.deliveryAddress, input.repeatOf ?? null],
   );
   const orderId: string = o.rows[0].id;
   await c.query(
@@ -103,7 +101,10 @@ export const ORDER_SELECT = `SELECT o.id, o.order_number AS "orderNumber", o.dea
   d.city AS "dealerCity", o.subtotal, o.tax_gst AS "taxGst", o.freight, o.grand_total AS "grandTotal", o.payment_terms AS "paymentTerms",
   o.delivery_address AS "deliveryAddress", o.status, o.dispatch_docket AS "dispatchDocket", o.carrier, o.cancel_reason AS "cancelReason",
   o.created_at AS "createdAt", o.processing_at AS "processingAt", o.dispatched_at AS "dispatchedAt", o.delivered_at AS "deliveredAt",
-  o.cancelled_at AS "cancelledAt", o.repeat_of AS "repeatOf",
+  o.cancelled_at AS "cancelledAt", o.repeat_of AS "repeatOf", o.released_at AS "releasedAt", o.revision_note AS "revisionNote",
+  o.backorder_of AS "backorderOf", (SELECT p.order_number FROM factory_orders p WHERE p.id = o.backorder_of) AS "backorderOfNumber",
+  (SELECT json_agg(json_build_object('id', b.id, 'orderNumber', b.order_number, 'status', b.status, 'grandTotal', b.grand_total) ORDER BY b.created_at)
+     FROM factory_orders b WHERE b.backorder_of = o.id) AS backorders,
   (SELECT COUNT(*)::int FROM factory_order_items i WHERE i.order_id = o.id) AS "lineCount"
   FROM factory_orders o JOIN dealers d ON d.id = o.dealer_id`;
 

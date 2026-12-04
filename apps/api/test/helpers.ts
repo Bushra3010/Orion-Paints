@@ -61,7 +61,7 @@ export async function createProduct(adminToken: string) {
     .post('/api/v1/admin/products')
     .set('Authorization', `Bearer ${adminToken}`)
     .send({
-      sku: `T${run}${next()}`, name: 'Test Luxury Emulsion', category: 'Luxury Emulsion', packSize: '20 L', unit: 'L',
+      sku: `T${run}${next()}`, name: 'Test Luxury Emulsion', category: 'Interior Luxury Emulsion', packSize: '20 L', unit: 'L',
       packVolumeLitres: 20, mrp: 9800, dealerPrice: 7900, defaultCashValue: 150, defaultPointsValue: 300,
     });
   if (res.status !== 201) throw new Error(`product create failed: ${JSON.stringify(res.body)}`);
@@ -84,7 +84,8 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 export async function backdateToPreviousMonth(dealerId: string, prevMonth: string) {
   await pool.query(`UPDATE qr_scans SET scanned_at = ($2::text || '-15T12:00:00+05:30')::timestamptz WHERE dealer_id = $1`, [dealerId, prevMonth]);
   await pool.query(
-    `UPDATE dealer_credit_notes SET reconciliation_month = $2::text, cn_number = 'CN-' || replace($2::text, '-', '') || '-' || (SELECT code FROM dealers WHERE id = $1)
+    `UPDATE dealer_credit_notes SET reconciliation_month = $2::text, cn_date = ($2::text || '-15')::date,
+       cn_number = 'CN-' || replace($2::text, '-', '') || '15-' || (SELECT code FROM dealers WHERE id = $1)
      WHERE dealer_id = $1`,
     [dealerId, prevMonth],
   );

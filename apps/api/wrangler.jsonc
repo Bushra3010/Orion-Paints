@@ -1,0 +1,27 @@
+// Orion API on Cloudflare Workers. Deploy: npm run cf:deploy -w @orion/api (see deploy/cloudflare/README.md)
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "orion-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    "NODE_ENV": "production",
+    "DEMO_MODE": "true",
+    "SMS_PROVIDER": "console"
+  },
+  // Supabase Postgres through Hyperdrive. `id` is filled in by deploy/cloudflare/setup.sh.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      // wrangler dev talks straight to the local dev database instead
+      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5433/orion_paints_db"
+    }
+  ],
+  // Uploads are stored in Supabase (stored_files) on this deploy. To use R2 instead, enable R2 and add:
+  //   "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "orion-uploads" }],
+  // 02:30 IST daily = 21:00 UTC: Suraksha Kawach expiry / auto-renew sweep.
+  "triggers": { "crons": ["0 21 * * *"] }
+}

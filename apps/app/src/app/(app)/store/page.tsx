@@ -78,14 +78,14 @@ export default function StorePage() {
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold text-navy">{t('store.title')}</h1>
-        <Link href="/store/orders" className="min-h-10 rounded-full bg-white px-3 py-2 text-sm font-semibold text-navy ring-1 ring-slate-200">{t('store.myOrders')}</Link>
+        <h1 className="page-title">{t('store.title')}</h1>
+        <Link href="/store/orders" className="min-h-10 rounded-full bg-white px-3 py-2 text-sm font-semibold text-navy ring-1 ring-slate-200 shadow-card">{t('store.myOrders')}</Link>
       </div>
       <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('store.search')} aria-label={t('store.search')} />
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
         {['', ...(data?.categories ?? [])].map((c) => (
           <button key={c || 'all'} onClick={() => setCategory(c)} aria-pressed={category === c}
-            className={`min-h-10 whitespace-nowrap rounded-full px-4 text-sm font-semibold ${category === c ? 'bg-navy text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}>
+            className={`min-h-10 whitespace-nowrap rounded-full px-4 text-sm font-semibold ${category === c ? 'bg-navy text-mango' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>
             {c ? `${CATEGORY_ICON[c] ?? ''} ${tr(`cat.${c}`, c)}` : t('store.all')}
           </button>
         ))}
@@ -97,7 +97,7 @@ export default function StorePage() {
         <ul className="grid grid-cols-2 gap-3">
           {data.products.map((p) => (
             <li key={p.id}>
-              <button onClick={() => setDetail(p)} className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-white text-left ring-1 ring-slate-200 active:ring-amber-brand">
+              <button onClick={() => setDetail(p)} className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-white text-left ring-1 ring-slate-200 shadow-card active:ring-amber-brand">
                 <div className="relative">
                   <ItemImage item={p} className="aspect-square w-full" />
                   {p.tag && <span className="absolute left-2 top-2"><Badge tone="info">{p.tag}</Badge></span>}
@@ -106,7 +106,7 @@ export default function StorePage() {
                 <div className="flex flex-1 flex-col p-3">
                   <div className="line-clamp-2 text-sm font-semibold text-navy">{p.name}</div>
                   {p.rating != null && <div className="mt-0.5 text-xs text-amber-600">★ {p.rating}</div>}
-                  <div className="mt-auto pt-2 font-mono font-extrabold text-amber-brand">{num(p.pointsPrice)} <span className="text-xs">{t('common.pts')}</span></div>
+                  <div className="mt-auto pt-2 font-mono font-extrabold text-orange-ink">{num(p.pointsPrice)} <span className="text-xs">{t('common.pts')}</span></div>
                   {p.inStock && p.stock <= 5 && <div className="text-[11px] font-semibold text-bad">{t('store.onlyLeft', { n: p.stock })}</div>}
                 </div>
               </button>
@@ -136,7 +136,7 @@ export default function StorePage() {
           <div className="space-y-3">
             <ItemImage item={detail} className="aspect-[4/3] w-full rounded-2xl" />
             <div className="flex items-center justify-between">
-              <span className="font-mono text-2xl font-extrabold text-amber-brand">{num(detail.pointsPrice)} {t('common.pts')}</span>
+              <span className="font-mono text-2xl font-extrabold text-orange-ink">{num(detail.pointsPrice)} {t('common.pts')}</span>
               {detail.rating != null && <span className="text-sm font-semibold text-amber-600">★ {detail.rating}</span>}
             </div>
             <div className="text-xs font-semibold text-slate-500">{tr(`cat.${detail.category}`, detail.category)}</div>
@@ -226,7 +226,7 @@ function CartSheet({ open, onClose, lines, total, balance, setQty, defaults, onO
                 <ItemImage item={item} className="h-14 w-14 shrink-0 rounded-xl" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold text-navy">{item.name}</div>
-                  <div className="font-mono text-sm text-amber-brand">{num(item.pointsPrice * qty)} {t('common.pts')}</div>
+                  <div className="font-mono text-sm text-orange-ink">{num(item.pointsPrice * qty)} {t('common.pts')}</div>
                 </div>
                 <Stepper qty={qty} max={Math.min(item.stock, 20)} onChange={(n) => setQty(item.id, n)} />
               </li>

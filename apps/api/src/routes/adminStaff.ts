@@ -24,7 +24,7 @@ export const ROLE_TEMPLATES: Record<(typeof DEPARTMENTS)[number], { roleName: st
   'KYC Verification': { roleName: 'KYC Officer', approvalLimit: 0, permissions: P({ painters: ['view', 'edit', 'approve'], kawach: ['view', 'edit'] }) },
   'Dealer Support': { roleName: 'Dealer Support Executive', approvalLimit: 0, permissions: P({ dealers: ['view', 'edit'], painters: ['view', 'edit'], orders: ['view', 'edit'], qrBatches: ['view'], fraud: ['view'] }) },
   Operations: { roleName: 'Operations Executive', approvalLimit: 0, permissions: P({ products: ['view', 'edit'], qrBatches: ['view', 'edit', 'export'], orders: ['view', 'edit'], lifeStore: ['view', 'edit'], kawach: ['view', 'edit', 'export'] }) },
-  Marketing: { roleName: 'Marketing Manager', approvalLimit: 0, permissions: P({ lifeStore: ['view', 'edit', 'approve'], painters: ['view'], analytics: ['view', 'export'], qrBatches: ['view'] }) },
+  Marketing: { roleName: 'Marketing Manager', approvalLimit: 0, permissions: P({ lifeStore: ['view', 'edit', 'approve'], painters: ['view'], analytics: ['view', 'export'], qrBatches: ['view'], schemes: ['view', 'edit', 'approve', 'export'] }) },
   Audit: { roleName: 'Internal Auditor', approvalLimit: 0, permissions: P({ audit: ['view', 'export'], fraud: ['view', 'edit', 'approve'], creditNotes: ['view', 'export'], dealers: ['view'], painters: ['view'], analytics: ['view'] }) },
 };
 

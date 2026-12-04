@@ -4,10 +4,13 @@ import { useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Field, Input } from '@/components/ui';
 
+/** Public UI demo build: no real accounts; any sign-in opens the demo HQ admin (sample data only). */
+const DEMO = process.env.NEXT_PUBLIC_DEMO_STATIC === 'true';
+
 export function LoginForm() {
   const params = useSearchParams();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(DEMO ? 'demo@orionpaints.in' : '');
+  const [password, setPassword] = useState(DEMO ? 'demo-password' : '');
   const [totp, setTotp] = useState('');
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState('');
@@ -45,12 +48,18 @@ export function LoginForm() {
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-4">
       <div className="mb-6 lg:hidden">
-        <div className="grid h-10 w-10 place-items-center rounded-lg bg-mango text-lg font-black text-navy">O</div>
+        <div aria-hidden className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-black text-navy">O</div>
       </div>
       <div>
-        <h2 className="text-2xl font-bold text-navy">Sign in</h2>
-        <p className="mt-1 text-slate-500">Use your Orion HQ staff account.</p>
+        <h2 className="text-2xl font-extrabold tracking-tight text-navy">Sign in</h2>
+        <div aria-hidden className="mt-1.5 h-1 w-10 rounded-full bg-brand" />
+        <p className="mt-2 text-slate-600">Use your Orion HQ staff account.</p>
       </div>
+      {DEMO && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <b>Demo</b>: the demo login is filled in. Click <b>Sign in</b> to explore with sample data. Changes are not saved.
+        </div>
+      )}
       {error && <Alert>{error}</Alert>}
       <Field label="Work email">
         <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={needTotp} />

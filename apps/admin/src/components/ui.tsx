@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { Icon, type IconName } from './icons';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const variants: Record<Variant, string> = {
-  primary: 'bg-mango text-navy hover:bg-[#ffc533] font-semibold',
-  secondary: 'bg-white text-ink border border-slate-300 hover:bg-slate-50',
-  danger: 'bg-bad text-white hover:bg-rose-600 font-semibold',
+  // Mango → orange on hover, always with black text (AA on both).
+  primary: 'bg-mango text-navy font-bold shadow-sm hover:bg-amber-brand active:brightness-95',
+  secondary: 'bg-white text-ink border border-slate-300 font-medium shadow-sm hover:border-navy/40 hover:bg-slate-50',
+  danger: 'bg-rose-600 text-white hover:bg-rose-700 font-semibold',
   ghost: 'text-ink hover:bg-slate-100',
 };
 
@@ -35,15 +37,15 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
 
 export const statusTone = (s: string): Tone =>
   ({ delivered: 'ok', approved: 'ok', cn_issued: 'ok', reconciled: 'ok', closed: 'neutral', exported_to_tally: 'info', under_verification: 'warn',
-     draft: 'neutral', disputed: 'bad', submitted: 'warn', processing: 'info', dispatched: 'info', cancelled: 'neutral',
+     draft: 'neutral', disputed: 'bad', submitted: 'warn', backorder: 'warn', processing: 'info', dispatched: 'info', cancelled: 'neutral',
      active: 'ok', valid: 'ok', verified: 'ok', redeemed: 'info', paused: 'warn', pending: 'warn', hold: 'warn', blocked: 'bad', rejected: 'bad', archived: 'neutral', inactive: 'neutral' } as Record<string, Tone>)[s] ?? 'neutral';
 
 export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-lg border border-slate-200 bg-white ${className}`}>
+    <section className={`rounded-xl border border-slate-200/80 bg-white shadow-card ${className}`}>
       {(title || action) && (
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-          <h2 className="font-semibold text-ink">{title}</h2>
+          <h2 className="flex items-center gap-2 font-bold text-navy"><span aria-hidden className="h-4 w-1 rounded-full bg-amber-brand" />{title}</h2>
           {action}
         </header>
       )}
@@ -56,15 +58,16 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-navy">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-slate-500">{subtitle}</p>}
+        <h1 className="text-2xl font-extrabold tracking-tight text-navy">{title}</h1>
+        <div aria-hidden className="mt-1.5 h-1 w-10 rounded-full bg-brand" />
+        {subtitle && <p className="mt-1.5 text-slate-600">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
 
-const fieldCls = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-amber-brand focus:outline-none focus:ring-2 focus:ring-mango/40 disabled:bg-slate-50 disabled:text-slate-500';
+const fieldCls = 'h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-sm text-ink placeholder:text-slate-400 focus:border-amber-brand focus:outline-none focus:ring-2 focus:ring-amber-brand/25 disabled:bg-slate-50 disabled:text-slate-500';
 
 export function Field({ label, hint, error, children, className = '' }: { label: string; hint?: string; error?: string; children: ReactNode; className?: string }) {
   return (
@@ -100,12 +103,12 @@ export function Modal({ open, title, onClose, children, footer, wide }: { open: 
     <dialog
       ref={ref}
       onClose={onClose}
-      className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-3xl' : 'max-w-lg'} rounded-xl p-0 shadow-2xl backdrop:bg-navy/50`}
+      className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-3xl' : 'max-w-lg'} rounded-xl p-0 shadow-2xl backdrop:bg-navy/60 backdrop:backdrop-blur-[2px]`}
     >
       {open && (
         <>
-          <header className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-            <h2 className="text-base font-bold text-navy">{title}</h2>
+          <header className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 shadow-[inset_0_3px_0_var(--color-amber-brand)]">
+            <h2 className="text-base font-extrabold text-navy">{title}</h2>
             <button onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-ink">✕</button>
           </header>
           <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
@@ -155,7 +158,7 @@ export function Toaster() {
   return (
     <div className="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2" aria-live="polite">
       {items.map((t) => (
-        <div key={t.id} className={`rounded-md px-4 py-2.5 text-sm font-medium text-white shadow-lg ${t.tone === 'ok' ? 'bg-navy' : 'bg-bad'}`}>{t.text}</div>
+        <div key={t.id} className={`rounded-lg border-l-4 px-4 py-2.5 text-sm font-medium text-white shadow-lg ${t.tone === 'ok' ? 'border-mango bg-navy' : 'border-white/60 bg-rose-600'}`}>{t.text}</div>
       ))}
     </div>
   );
@@ -190,11 +193,26 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
 export const th = 'px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 whitespace-nowrap';
 export const td = 'px-3 py-2.5 align-middle';
 
-export function Kpi({ label, value, sub, accent }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
+/** Accent colours for KPI cards: a top bar plus a tinted icon tile. */
+export const KPI_TONES = {
+  orange: { bar: 'bg-amber-brand', tile: 'bg-amber-brand/15 text-orange-ink' },
+  mango: { bar: 'bg-mango', tile: 'bg-mango/25 text-navy' },
+  black: { bar: 'bg-navy', tile: 'bg-navy text-mango' },
+  ok: { bar: 'bg-emerald-500', tile: 'bg-emerald-100 text-emerald-700' },
+  bad: { bar: 'bg-rose-500', tile: 'bg-rose-100 text-rose-700' },
+} as const;
+export type KpiTone = keyof typeof KPI_TONES;
+
+export function Kpi({ label, value, sub, accent, icon, tone }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean; icon?: IconName; tone?: KpiTone }) {
+  const c = KPI_TONES[tone ?? (accent ? 'mango' : 'orange')];
   return (
-    <div className={`rounded-lg border p-4 ${accent ? 'border-mango bg-mango/10' : 'border-slate-200 bg-white'}`}>
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-1.5 font-mono text-xl font-bold text-navy">{value}</div>
+    <div className={`relative overflow-hidden rounded-xl border p-4 shadow-card ${accent ? 'border-mango bg-mango/10' : 'border-slate-200/80 bg-white'}`}>
+      <span aria-hidden className={`absolute inset-x-0 top-0 h-1 ${c.bar}`} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">{label}</div>
+        {icon && <span aria-hidden className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${c.tile}`}><Icon name={icon} /></span>}
+      </div>
+      <div className="mt-1.5 font-mono text-xl font-extrabold text-navy">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
     </div>
   );
@@ -202,10 +220,10 @@ export function Kpi({ label, value, sub, accent }: { label: string; value: React
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 shadow-sm">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={`h-8 whitespace-nowrap rounded px-3 text-xs font-semibold transition-colors ${value === o.value ? 'bg-navy text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+          className={`h-8 whitespace-nowrap rounded px-3 text-xs font-semibold transition-colors ${value === o.value ? 'bg-navy text-mango' : 'text-slate-600 hover:bg-slate-100'}`}>
           {o.label}
         </button>
       ))}
@@ -218,7 +236,7 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
     <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-slate-200">
       {tabs.map((t) => (
         <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)}
-          className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold ${value === t.value ? 'border-amber-brand text-navy' : 'border-transparent text-slate-500 hover:text-ink'}`}>
+          className={`-mb-px whitespace-nowrap border-b-[3px] px-3 py-2 text-sm font-semibold transition-colors ${value === t.value ? 'border-amber-brand text-navy' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-ink'}`}>
           {t.label}
         </button>
       ))}

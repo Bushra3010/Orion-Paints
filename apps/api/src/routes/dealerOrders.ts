@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
 import { currentMonth, MONTH_RE } from '../lib/periods.js';
+import { autoPostCreditNotes, cnPeriodLabel } from '../services/creditNotes.js';
+import { billStatement, ledgerEntries } from '../services/ledger.js';
 import { loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
 
 /** Dealer app: direct factory ordering (PRD 4.2 #5) and the dealer coupon ledger (PRD 4.2 #4). */
@@ -15,8 +17,7 @@ dealerOrdersRouter.get('/catalog', async (req, res) => {
     `SELECT id, sku, name, category, pack_size AS "packSize", unit, mrp, dealer_price AS "dealerPrice", color_swatch AS "colorSwatch", description
      FROM products WHERE active ORDER BY category, name`,
   );
-  res.json({ products: rows, gstRate: config.orders.gstRate, paymentTerms: config.orders.paymentTerms,
-    freight: { flat: config.orders.freightFlat, freeAbove: config.orders.freeFreightAbove },
+  res.json({ products: rows,
     creditAvailable: (await pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [req.dealer!.id])).rows[0].credit_available });
 });
 
@@ -33,7 +34,6 @@ dealerOrdersRouter.post('/orders', async (req, res) => {
   const body = z.object({
     items: cart,
     deliveryAddress: z.string().trim().min(10).max(500),
-    paymentTerms: z.enum(config.orders.paymentTerms),
   }).parse(req.body);
   const id = await withTransaction((c) => placeOrder(c, req.dealer!.id, body, req.ip ?? null));
   res.status(201).json({ order: await loadOrder(id, req.dealer!.id) });
@@ -59,6 +59,7 @@ dealerOrdersRouter.post('/orders/:id/repeat', async (req, res) => {
 });
 
 dealerOrdersRouter.get('/coupon-ledger', async (req, res) => {
+  await autoPostCreditNotes();
   const month = z.object({ month: z.string().regex(MONTH_RE).optional() }).parse(req.query).month ?? currentMonth();
   const [scans, cn] = await Promise.all([
     pool.query(
@@ -76,23 +77,75 @@ dealerOrdersRouter.get('/coupon-ledger', async (req, res) => {
     ),
     pool.query(
       `SELECT cn_number AS "cnNumber", status, valid_scans AS "validScans", total_coupon_cash_value AS "totalCash",
-              adjustments, approved_amount AS "approvedAmount"
-       FROM dealer_credit_notes WHERE dealer_id = $1 AND reconciliation_month = $2`,
+              adjustments, approved_amount AS "approvedAmount", cn_date::text AS date, period_kind AS "periodKind",
+              reconciliation_month AS month, posted_at AS "postedAt"
+       FROM dealer_credit_notes WHERE dealer_id = $1 AND reconciliation_month = $2 ORDER BY cn_date DESC`,
       [req.dealer!.id, month],
     ),
   ]);
-  const c = cn.rows[0];
+  const APPROVED = ['approved', 'exported_to_tally', 'cn_issued', 'reconciled', 'closed'];
+  const cns = cn.rows.map((c) => ({
+    cnNumber: c.cnNumber, date: c.date, periodLabel: cnPeriodLabel(c), status: c.status, validScans: c.validScans,
+    amount: APPROVED.includes(c.status) ? c.approvedAmount : Math.round((c.totalCash + c.adjustments) * 100) / 100,
+    posted: Boolean(c.postedAt),
+  }));
+  const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
+  const approved = cn.rows.filter((c) => APPROVED.includes(c.status));
+  const latest = cn.rows[0];
   // A month with no scans yet is an empty ledger, not an error.
   res.json({
     month,
     scans: scans.rows,
+    creditNotes: cns,
     totals: {
-      validScans: c?.validScans ?? 0,
-      totalCashPaid: c?.totalCash ?? 0,
-      cnEligibleAmount: c ? c.totalCash + c.adjustments : 0,
-      cnApprovedAmount: c && ['approved', 'exported_to_tally', 'cn_issued', 'reconciled', 'closed'].includes(c.status) ? c.approvedAmount : null,
-      cnStatus: c?.status ?? 'draft',
-      cnNumber: c?.cnNumber ?? null,
+      validScans: sum(cn.rows.map((c) => c.validScans)),
+      totalCashPaid: sum(cn.rows.map((c) => c.totalCash)),
+      cnEligibleAmount: sum(cn.rows.map((c) => c.totalCash + c.adjustments)),
+      cnApprovedAmount: approved.length ? sum(approved.map((c) => c.approvedAmount)) : null,
+      cnPostedAmount: sum(cns.filter((c) => c.posted).map((c) => c.amount)),
+      cnStatus: latest?.status ?? 'draft',
+      cnNumber: latest?.cnNumber ?? null,
     },
+  });
+});
+
+/**
+ * Dealer account statement: credit limit and dues, bill-wise outstanding (oldest first), what has been credited
+ * (payments, CNs, rebates), recent ledger lines, and orders still open or waiting for stock.
+ */
+dealerOrdersRouter.get('/statement', async (req, res) => {
+  await autoPostCreditNotes();
+  const id = req.dealer!.id;
+  const [d, entries, bills, pending, month, cnPending] = await Promise.all([
+    pool.query(`SELECT credit_limit, credit_available FROM dealers WHERE id = $1`, [id]),
+    ledgerEntries(pool, id, 100),
+    billStatement(pool, id),
+    pool.query(`${ORDER_SELECT} WHERE o.dealer_id = $1 AND o.status IN ('backorder', 'submitted', 'processing', 'dispatched')
+                ORDER BY o.created_at DESC`, [id]),
+    pool.query(
+      `SELECT COALESCE(SUM(amount) FILTER (WHERE entry_type IN ('order') OR (entry_type = 'adjustment' AND amount > 0)), 0) AS billed,
+              COALESCE(-SUM(amount) FILTER (WHERE entry_type = 'payment'), 0) AS paid,
+              COALESCE(-SUM(amount) FILTER (WHERE entry_type = 'credit_note'), 0) AS "creditNotes"
+       FROM dealer_ledger_entries
+       WHERE dealer_id = $1 AND to_char(created_at AT TIME ZONE $2, 'YYYY-MM') = to_char(NOW() AT TIME ZONE $2, 'YYYY-MM')`,
+      [id, config.timezone],
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS n, COALESCE(SUM(total_coupon_cash_value + adjustments), 0) AS amount
+       FROM dealer_credit_notes WHERE dealer_id = $1 AND posted_at IS NULL AND status IN ('draft', 'under_verification', 'disputed')`,
+      [id],
+    ),
+  ]);
+  const limit = d.rows[0].credit_limit;
+  const available = d.rows[0].credit_available;
+  res.json({
+    creditLimit: limit,
+    creditAvailable: available,
+    outstanding: Math.round((limit - available) * 100) / 100,
+    ...bills,
+    thisMonth: month.rows[0],
+    creditNotesAwaitingPosting: cnPending.rows[0],
+    pendingOrders: pending.rows,
+    entries,
   });
 });

@@ -112,7 +112,7 @@ export default function DealersPage() {
                   return (
                     <tr key={d.id}>
                       <td className={`${td} min-w-52`}>
-                        <button onClick={() => setDetail(d)} className="text-left font-semibold text-navy hover:text-amber-brand hover:underline" title="Open product-wise breakdown">{d.name}</button>
+                        <button onClick={() => setDetail(d)} className="text-left font-semibold text-navy hover:text-orange-ink hover:underline" title="Open product-wise breakdown">{d.name}</button>
                         <div className="font-mono text-xs text-slate-500">{d.code} · {d.city} · {d.region}</div>
                       </td>
                       <td className={`${td} whitespace-nowrap text-right font-mono text-xs`}>{formatVolume(d.consumption!.litres, d.consumption!.kg)}</td>

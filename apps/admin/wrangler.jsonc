@@ -1,0 +1,15 @@
+// HQ Admin portal on Cloudflare Workers via OpenNext. Deploy: npm run cf:deploy -w @orion/admin
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "orion-hq",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  // global_fetch_strictly_public: the BFF calls the API Worker by its public URL.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  "vars": {
+    // Filled in by deploy/cloudflare/deploy.sh with the API Worker's URL.
+    "ORION_API_URL": "https://orion-api.REPLACE_WITH_SUBDOMAIN.workers.dev/api/v1"
+  }
+}

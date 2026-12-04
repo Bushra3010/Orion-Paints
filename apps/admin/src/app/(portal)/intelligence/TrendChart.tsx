@@ -33,7 +33,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
             <li key={s.key} className="flex items-center gap-1.5"><span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />{s.label}</li>
           ))}
         </ul>
-        <button className="text-xs font-semibold text-amber-brand hover:underline" onClick={() => setTable((v) => !v)}>{table ? 'Show chart' : 'Show as table'}</button>
+        <button className="text-xs font-semibold text-orange-ink hover:underline" onClick={() => setTable((v) => !v)}>{table ? 'Show chart' : 'Show as table'}</button>
       </div>
 
       {table ? (

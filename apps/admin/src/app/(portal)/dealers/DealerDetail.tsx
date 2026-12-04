@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useCan } from '@/components/session';
-import { Alert, Badge, Button, Empty, Field, Input, Modal, Spinner, Tabs, td, th, toast } from '@/components/ui';
+import { Alert, Badge, Button, Empty, Field, Input, Modal, Select, Spinner, Tabs, td, th, toast } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDate, formatINR, formatNum } from '@/lib/format';
 import type { Dealer } from '@/lib/types';
@@ -14,7 +14,15 @@ interface SkuRow {
 }
 interface Gap { productId: string; sku: string; name: string; category: string; regionAdoptionPct: number; regionBuyers: number; regionDealers: number; regionVolume: number; unit: string }
 interface Consumption { monthLabel: string; yearLabel: string; skus: SkuRow[]; productGaps: Gap[] }
-interface Ledger { creditLimit: number; creditAvailable: number; outstanding: number; entries: { id: string; type: string; amount: number; referenceNo: string | null; description: string; createdAt: string; runningBalance: number }[] }
+interface Bill { id: string; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number }
+interface Ledger {
+  creditLimit: number; creditAvailable: number; outstanding: number; totalDue: number; onAccount: number;
+  openBills: Bill[]; settledBills: Bill[]; paymentModes: { value: string; label: string }[];
+  entries: {
+    id: string; type: string; amount: number; referenceNo: string | null; description: string; createdAt: string; runningBalance: number;
+    paymentMode: string | null; settledBills: { orderNumber: string; amount: number }[] | null;
+  }[];
+}
 
 const vol = (v: number, unit: string) => (v ? `${formatNum(Math.round(v))} ${unit}` : '—');
 
@@ -107,12 +115,32 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
 
         {tab === 'ledger' && (!ledger ? <Spinner /> : (
           <>
-            <div className="mb-4 grid grid-cols-3 gap-3 text-center">
-              {[['Credit limit', ledger.creditLimit], ['Outstanding', ledger.outstanding], ['Available', ledger.creditAvailable]].map(([k, v]) => (
-                <div key={k as string} className="rounded-md bg-slate-50 p-2"><div className="text-xs text-slate-500">{k}</div><div className="font-mono font-bold text-navy">{formatINR(v as number, true)}</div></div>
+            <div className="mb-4 grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+              {([['Credit limit', ledger.creditLimit], ['Outstanding', ledger.outstanding], ['Available', ledger.creditAvailable], ['On account (advance)', ledger.onAccount]] as const).map(([k, v]) => (
+                <div key={k} className="rounded-md bg-slate-50 p-2"><div className="text-xs text-slate-500">{k}</div><div className="font-mono font-bold text-navy">{formatINR(v, true)}</div></div>
               ))}
             </div>
-            {can('dealers', 'approve') && <PaymentForm dealerId={dealer.id} onDone={() => { loadLedger(); onChanged(); }} />}
+            {can('dealers', 'approve') && <PaymentForm dealerId={dealer.id} modes={ledger.paymentModes} bills={ledger.openBills} onDone={() => { loadLedger(); onChanged(); }} />}
+            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Open bills · {formatINR(ledger.totalDue)} due</h4>
+            {ledger.openBills.length === 0 ? <p className="mb-4 text-xs text-slate-500">No dues — every bill is cleared.</p> : (
+              <div className="mb-4 max-h-48 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-slate-50"><tr><th className={th}>Bill</th><th className={th}>Date</th><th className={`${th} text-right`}>Amount</th><th className={`${th} text-right`}>Cleared</th><th className={`${th} text-right`}>Due</th><th className={`${th} text-right`}>Age</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ledger.openBills.map((b) => (
+                      <tr key={b.id}>
+                        <td className={`${td} font-mono font-semibold`}>{b.orderNumber}{b.status === 'backorder' && <span className="ml-1"><Badge tone="warn">pending stock</Badge></span>}</td>
+                        <td className={td}>{formatDate(b.billDate)}</td>
+                        <td className={`${td} text-right font-mono`}>{formatINR(b.amount)}</td>
+                        <td className={`${td} text-right font-mono text-emerald-700`}>{Number(b.paid) ? formatINR(b.paid) : '—'}</td>
+                        <td className={`${td} text-right font-mono font-semibold`}>{formatINR(b.due)}</td>
+                        <td className={`${td} text-right`}><Badge tone={b.ageDays > 30 ? 'bad' : b.ageDays > 15 ? 'warn' : 'neutral'}>{`${b.ageDays} d`}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {ledger.entries.length === 0 ? <Empty>No ledger entries yet.</Empty> : (
               <div className="max-h-80 overflow-y-auto">
                 <table className="w-full text-xs">
@@ -121,7 +149,10 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
                     {ledger.entries.map((e) => (
                       <tr key={e.id}>
                         <td className={`${td} whitespace-nowrap`}>{formatDate(e.createdAt)}</td>
-                        <td className={td}>{e.description}</td>
+                        <td className={td}>
+                          {e.description}
+                          {e.settledBills?.length ? <div className="text-[11px] text-emerald-700">Settled: {e.settledBills.map((b) => `${b.orderNumber} ${formatINR(b.amount)}`).join(' · ')}</div> : null}
+                        </td>
                         <td className={`${td} text-right font-mono`}>{e.amount > 0 ? formatINR(e.amount) : ''}</td>
                         <td className={`${td} text-right font-mono text-emerald-700`}>{e.amount < 0 ? formatINR(-e.amount) : ''}</td>
                         <td className={`${td} text-right font-mono`}>{formatINR(e.runningBalance)}</td>
@@ -138,18 +169,22 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
   );
 }
 
-function PaymentForm({ dealerId, onDone }: { dealerId: string; onDone: () => void }) {
+function PaymentForm({ dealerId, modes, bills, onDone }: { dealerId: string; modes: { value: string; label: string }[]; bills: Bill[]; onDone: () => void }) {
+  const [mode, setMode] = useState('bank');
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
+  const [billId, setBillId] = useState('');
   const [busy, setBusy] = useState(false);
+  const isBank = mode === 'bank';
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api(`/admin/dealers/${dealerId}/payments`, { method: 'POST', body: { amount: Number(amount), reference } });
-      toast('Payment recorded');
+      await api(`/admin/dealers/${dealerId}/payments`, { method: 'POST', body: { amount: Number(amount), mode, reference: reference.trim() || undefined, billId: billId || undefined } });
+      toast(billId ? 'Entry recorded against the bill — any excess cleared the oldest dues' : 'Entry recorded — oldest bills cleared first');
       setAmount('');
       setReference('');
+      setBillId('');
       onDone();
     } catch (err) {
       toast((err as Error).message, 'bad');
@@ -158,10 +193,26 @@ function PaymentForm({ dealerId, onDone }: { dealerId: string; onDone: () => voi
     }
   }
   return (
-    <form onSubmit={submit} className="mb-4 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3">
-      <Field label="Payment received (₹)" className="w-44"><Input required type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-      <Field label="UTR / cheque no." className="w-52"><Input required minLength={2} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
-      <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Record payment'}</Button>
+    <form onSubmit={submit} className="mb-4 rounded-md border border-slate-200 p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Payment mode" className="w-48">
+          <Select value={mode} onChange={(e) => setMode(e.target.value)}>
+            {modes.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </Select>
+        </Field>
+        <Field label="Amount (₹)" className="w-36"><Input required type="number" min={0.01} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label={isBank ? 'UTR / transaction ref.' : 'Reference / details'} className="w-52">
+          <Input required={isBank} minLength={isBank ? 4 : undefined} placeholder={isBank ? 'e.g. UTR 4123…' : 'optional'} value={reference} onChange={(e) => setReference(e.target.value)} />
+        </Field>
+        <Field label="Apply to bill" className="w-56">
+          <Select value={billId} onChange={(e) => setBillId(e.target.value)}>
+            <option value="">Oldest bills first (auto)</option>
+            {bills.map((b) => <option key={b.id} value={b.id}>{b.orderNumber} · {formatINR(b.due)} due</option>)}
+          </Select>
+        </Field>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Record payment'}</Button>
+      </div>
+      <p className="mt-2 text-[11px] text-slate-500">Tally-style bill-wise adjustment: the entry clears the chosen bill first; anything left over clears the next oldest dues automatically, and any balance stays on account for the next bill.</p>
     </form>
   );
 }

@@ -11,9 +11,23 @@ function secret(name: string): string {
   return `dev-only-${name}-not-for-production-use-0000`;
 }
 
+/** Where uploads live on a Node server; unused on Cloudflare (R2). Guarded because Workers bundles have no file URL. */
+function defaultUploadDir(): string {
+  try {
+    return fileURLToPath(new URL('../uploads', import.meta.url));
+  } catch {
+    return '/tmp/orion-uploads';
+  }
+}
+
 export const config = {
   env: process.env.NODE_ENV ?? 'development',
   isProd,
+  /**
+   * Public demo: OTPs are shown on screen (no SMS gateway yet) and demo accounts can sign in.
+   * Everything else (secrets, cookies, CORS) still runs in production mode.
+   */
+  demoMode: process.env.DEMO_MODE === 'true',
   port: Number(process.env.PORT ?? 3000),
   /** Production binds to 127.0.0.1 so only Nginx can reach the API. */
   host: process.env.HOST || '0.0.0.0',
@@ -32,11 +46,11 @@ export const config = {
   redeem: { maxPerMinutePerDevice: 30, velocityWindowMin: 5, velocityThreshold: 15, geoLimitKm: 50 },
   qr: { maxBatchSize: 200_000 },
   orders: {
-    gstRate: 0.18,
-    /** Flat freight per factory order, waived at or above the threshold (ex-GST subtotal). */
-    freightFlat: Number(process.env.ORDER_FREIGHT_FLAT ?? 1500),
-    freeFreightAbove: Number(process.env.ORDER_FREE_FREIGHT_ABOVE ?? 100_000),
-    paymentTerms: ['Advance', 'Net 15', 'Net 30', 'Net 45'] as const,
+    /**
+     * Orders are billed at dealer price only: no GST or freight lines (the tax_gst / freight columns stay 0 for
+     * new orders; older orders keep what they were billed). Dealers do not pick payment terms at checkout.
+     */
+    defaultPaymentTerms: 'Net 30',
   },
   tally: {
     company: process.env.TALLY_COMPANY ?? 'Orion Paints',
@@ -49,13 +63,21 @@ export const config = {
    * Private files (Kawach policy PDFs) live here, outside any web root, and are only served through
    * RBAC-checked routes. Life Store images go in its `public/` sub-folder and are served openly.
    */
-  uploadDir: process.env.UPLOAD_DIR || fileURLToPath(new URL('../uploads', import.meta.url)),
+  uploadDir: process.env.UPLOAD_DIR || defaultUploadDir(),
   uploads: { policyPdfMaxBytes: 10 * 1024 * 1024, imageMaxBytes: 2 * 1024 * 1024 },
   kawach: {
     /** A renewal can be applied for this many days before the current cover ends. */
     renewWindowDays: 30,
     /** Reference pack for the app's "buckets needed" estimate (points of a 20 L loyalty pack). */
     referencePackLitres: 20,
+    /** GHI family floater: who can be added besides the painter. */
+    maxSpouses: 1,
+    maxChildren: 4,
+    /** Children are covered while younger than this (age on the application date). */
+    maxChildAgeYears: 25,
+    /** Bounds for the sum insured HQ can set (₹), plan-wide or on one policy. */
+    minCoverage: 10_000,
+    maxCoverage: 100_000_000,
   },
   /** Monthly litres milestones shown as the painter app's progress ring (bonus schemes are set by HQ). */
   painterMilestonesLitres: [100, 250, 500, 1000],

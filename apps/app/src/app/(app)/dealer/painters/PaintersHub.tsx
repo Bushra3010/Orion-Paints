@@ -33,13 +33,13 @@ export function PaintersHub() {
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-extrabold text-navy">Painters</h1>
+        <h1 className="page-title">Painters</h1>
         {tab === 'list' && <Button className="min-h-10 px-4 text-sm" onClick={() => setAdding(true)}>+ Add painter</Button>}
       </div>
-      <div role="tablist" className="grid grid-cols-2 rounded-2xl bg-slate-200 p-1">
+      <div role="tablist" className="grid grid-cols-2 rounded-2xl bg-white p-1 shadow-card ring-1 ring-black/5">
         {(['list', 'leaderboard'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-            className={`min-h-10 rounded-xl text-sm font-bold ${tab === t ? 'bg-white text-navy shadow' : 'text-slate-600'}`}>
+            className={`min-h-11 rounded-xl text-sm font-bold transition-colors ${tab === t ? 'bg-navy text-mango shadow' : 'text-slate-600'}`}>
             {t === 'list' ? 'My painters' : 'Leaderboard'}
           </button>
         ))}
@@ -54,7 +54,7 @@ export function PaintersHub() {
             <ul className="space-y-2">
               {data.painters.map((p) => (
                 <li key={p.id}>
-                  <button onClick={() => setOpenId(p.id)} className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200 active:ring-amber-brand">
+                  <button onClick={() => setOpenId(p.id)} className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200 shadow-card active:ring-amber-brand">
                     <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-navy text-sm font-bold text-mango">{p.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
                     <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-navy">{p.name}</span><span className="block font-mono text-xs text-slate-500">{p.phone} · {num(p.rewardPoints)} pts</span></span>
                     <span className="flex flex-col items-end gap-1">
@@ -84,7 +84,7 @@ function Leaderboard() {
       <p className="text-sm text-slate-600">{new Date(`${data.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })} · ranked by litres moved</p>
       <ol className="space-y-2">
         {data.ranking.map((r) => (
-          <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+          <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 shadow-card">
             <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full font-mono font-bold ${r.rank <= 3 && r.scans ? 'bg-mango text-navy' : 'bg-slate-100 text-slate-500'}`}>{r.rank}</span>
             <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-navy">{r.name}</span><span className="block text-xs text-slate-500">{r.scans} scans · {inr(r.cash)} cash · {num(r.points)} pts</span></span>
             <span className="font-mono font-bold text-navy">{num(Math.round(r.litres))} L</span>

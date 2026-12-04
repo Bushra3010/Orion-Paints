@@ -7,15 +7,16 @@ import { api, ApiError, useApi } from '@/lib/api';
 import { dateTime, inr, num } from '@/lib/format';
 
 interface Product { id: string; sku: string; name: string; category: string; packSize: string; unit: string; mrp: number; dealerPrice: number; colorSwatch: string }
-interface Catalog { products: Product[]; gstRate: number; paymentTerms: string[]; freight: { flat: number; freeAbove: number }; creditAvailable: number }
+interface Catalog { products: Product[]; creditAvailable: number }
 interface Quote { subtotal: number; taxGst: number; freight: number; grandTotal: number; creditLimit: number; creditAvailable: number; withinCredit: boolean }
 interface Order {
   id: string; orderNumber: string; status: string; subtotal: number; taxGst: number; freight: number; grandTotal: number; paymentTerms: string;
   deliveryAddress: string; dispatchDocket: string | null; carrier: string | null; createdAt: string; lineCount: number;
+  backorderOfNumber?: string | null; revisionNote?: string | null; backorders?: { id: string; orderNumber: string; status: string }[] | null;
 }
-const TONE: Record<string, 'warn' | 'info' | 'ok' | 'neutral'> = { submitted: 'warn', processing: 'info', dispatched: 'info', delivered: 'ok', cancelled: 'neutral' };
+const TONE: Record<string, 'warn' | 'info' | 'ok' | 'neutral'> = { backorder: 'warn', submitted: 'warn', processing: 'info', dispatched: 'info', delivered: 'ok', cancelled: 'neutral' };
 
-/** PRD §4.2 #5 Direct Factory Ordering: dealer-price catalogue, cart with GST + freight, credit check, dockets, repeat order. */
+/** PRD §4.2 #5 Direct Factory Ordering: dealer-price catalogue, cart at dealer price, credit check, dockets, repeat order. */
 export default function OrdersPage() {
   const { dealer } = useDealer();
   const [tab, setTab] = useState<'catalog' | 'orders'>('catalog');
@@ -46,11 +47,11 @@ export default function OrdersPage() {
 
   return (
     <div className="space-y-3 p-4">
-      <h1 className="text-xl font-extrabold text-navy">Factory orders</h1>
-      <div role="tablist" className="grid grid-cols-2 rounded-2xl bg-slate-200 p-1">
+      <h1 className="page-title">Factory orders</h1>
+      <div role="tablist" className="grid grid-cols-2 rounded-2xl bg-white p-1 shadow-card ring-1 ring-black/5">
         {(['catalog', 'orders'] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-10 rounded-xl text-sm font-bold ${tab === t ? 'bg-white text-navy shadow' : 'text-slate-600'}`}>
-            {t === 'catalog' ? 'Order stock' : `My orders${orders.data ? ` (${orders.data.orders.length})` : ''}`}
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-11 rounded-xl text-sm font-bold transition-colors ${tab === t ? 'bg-navy text-mango shadow' : 'text-slate-600'}`}>
+            {t === 'catalog' ? 'Order' : `My orders${orders.data ? ` (${orders.data.orders.length})` : ''}`}
           </button>
         ))}
       </div>
@@ -58,13 +59,13 @@ export default function OrdersPage() {
       {tab === 'catalog' ? (
         catalog.error ? <ErrorState error={catalog.error} onRetry={catalog.reload} /> : !catalog.data ? <Spinner /> : (
           <>
-            <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200">Credit available: <b className="font-mono">{inr(catalog.data.creditAvailable)}</b> · GST {Math.round(catalog.data.gstRate * 100)}% · freight {inr(catalog.data.freight.flat)} (free above {inr(catalog.data.freight.freeAbove)})</p>
+            <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200 shadow-card">Credit available: <b className="font-mono">{inr(catalog.data.creditAvailable)}</b></p>
             {byCategory.map(([cat, items]) => (
               <section key={cat}>
                 <h2 className="mb-2 mt-3 text-sm font-bold uppercase tracking-wide text-slate-500">{cat}</h2>
                 <ul className="space-y-2">
                   {items.map((p) => (
-                    <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+                    <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200 shadow-card">
                       <span aria-hidden className="h-10 w-2 shrink-0 rounded-full" style={{ background: p.colorSwatch }} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-navy">{p.name}</span>
@@ -84,7 +85,7 @@ export default function OrdersPage() {
             {lines.length > 0 && (
               <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-lg px-4">
                 <Button block className="shadow-xl" disabled={dealer?.status === 'hold'} onClick={() => setReview(true)}>
-                  Review order · {lines.reduce((a, [, q]) => a + q, 0)} packs · {inr(subtotal)} + GST
+                  Review order · {lines.reduce((a, [, q]) => a + q, 0)} packs · {inr(subtotal)}
                 </Button>
               </div>
             )}
@@ -98,14 +99,20 @@ export default function OrdersPage() {
             <li key={o.id}>
               <Card className="p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div><div className="font-mono font-bold text-navy">{o.orderNumber}</div><div className="text-xs text-slate-500">{dateTime(o.createdAt)} · {o.lineCount} line{o.lineCount === 1 ? '' : 's'} · {o.paymentTerms}</div></div>
-                  <Badge tone={TONE[o.status] ?? 'neutral'}>{o.status}</Badge>
+                  <div><div className="font-mono font-bold text-navy">{o.orderNumber}</div><div className="text-xs text-slate-500">{dateTime(o.createdAt)} · {o.lineCount} line{o.lineCount === 1 ? '' : 's'}</div></div>
+                  <Badge tone={TONE[o.status] ?? 'neutral'}>{o.status === 'backorder' ? 'pending stock' : o.status}</Badge>
                 </div>
+                {o.status === 'backorder' && (
+                  <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Pending stock{o.backorderOfNumber ? ` from ${o.backorderOfNumber}` : ''} — Orion will dispatch it as soon as stock is available.{o.revisionNote ? ` Note: ${o.revisionNote}` : ''}
+                  </p>
+                )}
+                {o.backorders?.length ? <p className="mt-2 text-xs text-slate-500">Part supplied · rest pending as {o.backorders.map((b) => b.orderNumber).join(', ')}</p> : null}
                 <div className="mt-2 flex items-end justify-between gap-2">
                   <div className="text-sm">{o.dispatchDocket ? <>Docket / LR <b className="font-mono">{o.dispatchDocket}</b>{o.carrier && ` · ${o.carrier}`}</> : <span className="text-slate-500">Awaiting dispatch</span>}</div>
                   <div className="font-mono text-lg font-bold text-navy">{inr(o.grandTotal)}</div>
                 </div>
-                {o.status !== 'cancelled' && <Button variant="outline" className="mt-3 min-h-10 text-sm" disabled={dealer?.status === 'hold'} onClick={() => repeat(o)}>↻ Repeat order</Button>}
+                {o.status !== 'cancelled' && o.status !== 'backorder' && <Button variant="outline" className="mt-3 min-h-10 text-sm" disabled={dealer?.status === 'hold'} onClick={() => repeat(o)}>↻ Repeat order</Button>}
               </Card>
             </li>
           ))}
@@ -125,7 +132,6 @@ function ReviewSheet({ open, onClose, lines, catalog, onPlaced }: {
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [address, setAddress] = useState('');
-  const [terms, setTerms] = useState(catalog.paymentTerms[2] ?? catalog.paymentTerms[0]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const items = lines.map(([productId, quantity]) => ({ productId, quantity }));
@@ -146,7 +152,7 @@ function ReviewSheet({ open, onClose, lines, catalog, onPlaced }: {
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ order: Order }>('/dealer/orders', { method: 'POST', body: { items, deliveryAddress: address, paymentTerms: terms } });
+      const r = await api<{ order: Order }>('/dealer/orders', { method: 'POST', body: { items, deliveryAddress: address } });
       onPlaced(r.order);
     } catch (e) {
       const ae = e as ApiError;
@@ -168,10 +174,7 @@ function ReviewSheet({ open, onClose, lines, catalog, onPlaced }: {
         </ul>
         {!quote ? <Spinner /> : (
           <dl className="space-y-1 rounded-2xl bg-slate-50 p-4 font-mono text-sm">
-            <div className="flex justify-between"><dt className="font-sans text-slate-600">Subtotal</dt><dd>{inr(quote.subtotal)}</dd></div>
-            <div className="flex justify-between"><dt className="font-sans text-slate-600">GST {Math.round(catalog.gstRate * 100)}%</dt><dd>{inr(quote.taxGst)}</dd></div>
-            <div className="flex justify-between"><dt className="font-sans text-slate-600">Freight</dt><dd>{quote.freight ? inr(quote.freight) : 'Free'}</dd></div>
-            <div className="flex justify-between border-t border-slate-200 pt-1 text-base font-bold text-navy"><dt className="font-sans">Grand total</dt><dd>{inr(quote.grandTotal)}</dd></div>
+            <div className="flex justify-between text-base font-bold text-navy"><dt className="font-sans">Order total</dt><dd>{inr(quote.grandTotal)}</dd></div>
             <div className={`flex justify-between pt-1 ${quote.withinCredit ? 'text-emerald-700' : 'text-bad'}`}>
               <dt className="font-sans font-semibold">{quote.withinCredit ? 'Credit available' : 'Over credit available'}</dt><dd>{inr(quote.creditAvailable)}</dd>
             </div>
@@ -179,11 +182,6 @@ function ReviewSheet({ open, onClose, lines, catalog, onPlaced }: {
         )}
         {quote && !quote.withinCredit && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">This order is {inr(quote.grandTotal - quote.creditAvailable)} over your available credit. Reduce quantities or clear outstanding dues with Orion.</p>}
         <Field label="Delivery address"><Input required minLength={10} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Shop / godown address with PIN" /></Field>
-        <Field label="Payment terms">
-          <select value={terms} onChange={(e) => setTerms(e.target.value)} className="min-h-12 w-full rounded-xl border-2 border-slate-300 bg-white px-3 text-base">
-            {catalog.paymentTerms.map((t) => <option key={t}>{t}</option>)}
-          </select>
-        </Field>
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
         <p className="text-xs text-slate-500">{num(lines.reduce((a, [, q]) => a + q, 0))} packs. Prices are dealer prices at the time of ordering.</p>
       </div>

@@ -41,7 +41,7 @@ export default function ActivityPage() {
 
   return (
     <div className="space-y-4 p-4">
-      <h1 className="text-xl font-extrabold text-navy">{t('activity.title')}</h1>
+      <h1 className="page-title">{t('activity.title')}</h1>
       <Card>
         {items.length === 0 ? <p className="px-4 py-8 text-center text-sm text-slate-500">{t('home.noTx')}</p> : (
           <ul className="divide-y divide-slate-100">
@@ -54,12 +54,12 @@ export default function ActivityPage() {
                     <div>{t('activity.cashPaid')}: <b className="font-mono">{inr(it.scan.cashPaid)}</b></div>
                   </div>
                 ) : it.storeOrder ? (
-                  <Link href="/store/orders" className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-brand">
+                  <Link href="/store/orders" className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-orange-ink">
                     <span className="font-mono">{it.storeOrder.orderNumber}</span>
                     <Badge tone={it.storeOrder.status === 'delivered' ? 'ok' : it.storeOrder.status === 'cancelled' ? 'neutral' : 'info'}>{tr(`order.${it.storeOrder.status}`, it.storeOrder.status)}</Badge>
                   </Link>
                 ) : it.kawach ? (
-                  <Link href="/kawach" className="mt-1 inline-block text-xs font-semibold text-amber-brand">{t('kawach.title')} →</Link>
+                  <Link href="/kawach" className="mt-1 inline-block text-xs font-semibold text-orange-ink">{t('kawach.title')} →</Link>
                 ) : null
               } />
             ))}

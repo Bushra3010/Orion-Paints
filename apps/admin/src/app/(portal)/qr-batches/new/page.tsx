@@ -154,7 +154,7 @@ export default function NewBatchPage() {
               </div>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Total loyalty points</div>
-                <div className="font-mono text-xl font-bold text-amber-brand">{formatNum(points * (qty || 0))} Pts</div>
+                <div className="font-mono text-xl font-bold text-orange-ink">{formatNum(points * (qty || 0))} Pts</div>
               </div>
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Serial range</div>

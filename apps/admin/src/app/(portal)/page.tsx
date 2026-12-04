@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Card, Empty, PageHeader, Spinner, statusTone, td, th } from '@/components/ui';
+import { Alert, Badge, Card, Empty, Kpi, PageHeader, Spinner, statusTone, td, th } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime, formatINR, formatNum } from '@/lib/format';
 
@@ -14,16 +14,6 @@ interface Overview {
   };
   recentAlerts: { id: string; type: string; severity: number; targetEntity: string; details: string; createdAt: string; dealerName: string | null }[];
   recentScans: { id: string; serial: string; status: string; rejectionReason: string | null; cashPaid: number; points: number; scannedAt: string; dealerName: string; painterName: string | null }[];
-}
-
-function Kpi({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
-  return (
-    <div className={`rounded-lg border p-4 ${accent ? 'border-mango bg-mango/10' : 'border-slate-200 bg-white'}`}>
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-1.5 font-mono text-2xl font-bold text-navy">{value}</div>
-      {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
-    </div>
-  );
 }
 
 const REASONS: Record<string, string> = {
@@ -49,27 +39,27 @@ export default function OverviewPage() {
       <PageHeader title="Executive Overview" subtitle={`Live programme health · ${k.monthLabel}`} />
 
       {k.openHighSeverityAlerts > 0 && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 border-l-4 border-l-rose-600 bg-rose-50 px-4 py-3 text-rose-800">
           <span><strong>{k.openHighSeverityAlerts} high-severity fraud alert{k.openHighSeverityAlerts > 1 ? 's' : ''}</strong> waiting for review.</span>
           <Link href="/fraud" className="text-sm font-semibold underline">Open Fraud &amp; Risk Center →</Link>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Kpi label="Total QRs generated" value={formatNum(k.qrGenerated)} sub={`${formatNum(k.liveBatches)} live batch${k.liveBatches === 1 ? '' : 'es'}`} />
-        <Kpi label="Valid scans reconciled" value={formatNum(k.validScans)} sub={`${validity}% validity of ${formatNum(k.totalScans)} scans`} />
-        <Kpi label={`Coupon cash liability · ${k.monthLabel}`} value={formatINR(k.monthCashLiability, true)} sub="Cash paid by dealers this month" />
-        <Kpi label="Reward points issued" value={`${formatNum(k.pointsIssued)} Pts`} />
-        <Kpi label="Active field network" value={`${formatNum(k.activePainters)} / ${formatNum(k.activeDealers)}`} sub="Painters / dealers" />
-        <Kpi label="Pending CN approval" value={formatINR(k.pendingCnAmount, true)} sub="Draft + under verification" accent />
+        <Kpi icon="qr" tone="black" label="Total QRs generated" value={<span className="text-2xl">{formatNum(k.qrGenerated)}</span>} sub={`${formatNum(k.liveBatches)} live batch${k.liveBatches === 1 ? '' : 'es'}`} />
+        <Kpi icon="scan" tone="ok" label="Valid scans reconciled" value={<span className="text-2xl">{formatNum(k.validScans)}</span>} sub={`${validity}% validity of ${formatNum(k.totalScans)} scans`} />
+        <Kpi icon="rupee" tone="orange" label={`Coupon cash liability · ${k.monthLabel}`} value={<span className="text-2xl">{formatINR(k.monthCashLiability, true)}</span>} sub="Cash paid by dealers this month" />
+        <Kpi icon="coins" tone="mango" label="Reward points issued" value={<span className="text-2xl">{formatNum(k.pointsIssued)} Pts</span>} />
+        <Kpi icon="network" tone="black" label="Active field network" value={<span className="text-2xl">{formatNum(k.activePainters)} / {formatNum(k.activeDealers)}</span>} sub="Painters / dealers" />
+        <Kpi icon="file" label="Pending CN approval" value={<span className="text-2xl">{formatINR(k.pendingCnAmount, true)}</span>} sub="Draft + under verification" accent />
       </div>
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[1fr_420px]">
-        <Card title="Latest counter scans" action={<Link href="/qr-codes" className="text-xs font-semibold text-amber-brand hover:underline">QR registry →</Link>}>
+        <Card title="Latest counter scans" action={<Link href="/qr-codes" className="text-xs font-semibold text-orange-ink hover:underline">QR registry →</Link>}>
           {data.recentScans.length === 0 ? <Empty>No counter scans yet.</Empty> : (
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-slate-50"><tr><th className={th}>Time</th><th className={th}>Serial</th><th className={th}>Dealer</th><th className={th}>Painter</th><th className={th}>Result</th><th className={`${th} text-right`}>Cash</th></tr></thead>
+                <thead className="bg-slate-50/80"><tr><th className={th}>Time</th><th className={th}>Serial</th><th className={th}>Dealer</th><th className={th}>Painter</th><th className={th}>Result</th><th className={`${th} text-right`}>Cash</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.recentScans.map((s) => (
                     <tr key={s.id}>
@@ -111,8 +101,9 @@ export default function OverviewPage() {
           { href: '/orders', title: 'Order Management Hub', text: k ? `${formatNum(k.openFactoryOrders)} open factory orders · ${formatNum(k.openRewardOrders)} Life Store orders to fulfil` : 'Factory and Life Store orders' },
           { href: '/kawach', title: 'Suraksha Kawach Desk', text: k ? `${formatNum(k.kawachToForward)} to forward · ${formatNum(k.kawachWithInsurer)} with insurer · ${formatNum(k.kycPending)} KYC pending` : 'Painter insurance applications' },
         ].map((q) => (
-          <Link key={q.href} href={q.href} className="group rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-mango">
-            <div className="font-semibold text-navy group-hover:text-amber-brand">{q.title} →</div>
+          <Link key={q.href} href={q.href} className="group relative overflow-hidden rounded-xl border border-slate-200/80 bg-white p-4 shadow-card transition-colors hover:border-amber-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-brand">
+            <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-brand opacity-0 transition-opacity group-hover:opacity-100" />
+            <div className="font-semibold text-navy group-hover:text-orange-ink">{q.title} →</div>
             <div className="mt-1 text-xs text-slate-500">{q.text}</div>
           </Link>
         ))}

@@ -2,7 +2,8 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
-import { pool } from './db.js';
+import pg from 'pg';
+import { pool, runWithPool } from './db.js';
 import { errorHandler, HttpError } from './lib/errors.js';
 import { authenticate, loadAdmin, loadDealer, loadPainter, requireRole } from './middleware/auth.js';
 import { adminAnalyticsRouter } from './routes/adminAnalytics.js';
@@ -24,9 +25,25 @@ import { dealerOrdersRouter } from './routes/dealerOrders.js';
 import { dealerPaintersRouter } from './routes/dealerPainters.js';
 import { lifeStoreRouter } from './routes/lifeStore.js';
 import { painterRouter } from './routes/painter.js';
+import { adminSchemesRouter } from './routes/adminSchemes.js';
+import { dealerSchemesRouter, painterSchemesRouter, schemesPublicRouter } from './routes/schemes.js';
 
-export function createApp() {
+export interface AppOptions {
+  /** Cloudflare Workers: a fresh pg pool per request (sockets cannot be shared across requests there). */
+  requestPool?: () => pg.Pool;
+}
+
+export function createApp(opts: AppOptions = {}) {
   const app = express();
+  if (opts.requestPool) {
+    const make = opts.requestPool;
+    app.use((_req, res, next) => {
+      const p = make();
+      // Close the request's connections once the response is done (Hyperdrive keeps the real pool warm).
+      res.on('close', () => { p.end().catch(() => undefined); });
+      runWithPool(p, next);
+    });
+  }
   app.set('trust proxy', 1); // behind Nginx
   app.disable('x-powered-by');
   app.use(helmet());
@@ -40,6 +57,7 @@ export function createApp() {
 
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/life-store', lifeStoreRouter);
+  app.use('/api/v1/schemes', schemesPublicRouter);
 
   const admin = express.Router();
   admin.use(authenticate, requireRole('admin'), loadAdmin);
@@ -66,6 +84,7 @@ export function createApp() {
   admin.use('/audit-logs', adminAuditRouter);
   admin.use('/analytics', adminAnalyticsRouter);
   admin.use('/system', adminSystemRouter);
+  admin.use('/schemes', adminSchemesRouter);
   app.use('/api/v1/admin', admin);
 
   const dealer = express.Router();
@@ -73,11 +92,13 @@ export function createApp() {
   dealer.use(dealerRouter);
   dealer.use(dealerOrdersRouter);
   dealer.use(dealerPaintersRouter);
+  dealer.use('/schemes', dealerSchemesRouter);
   app.use('/api/v1/dealer', dealer);
 
   const painter = express.Router();
   painter.use(authenticate, requireRole('painter'), loadPainter);
   painter.use(painterRouter);
+  painter.use('/schemes', painterSchemesRouter);
   app.use('/api/v1/painter', painter);
 
   app.use((_req, _res, next) => next(new HttpError(404, 'not_found', 'Route not found')));

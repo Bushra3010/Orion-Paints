@@ -22,7 +22,7 @@ export default function OrdersPage() {
     <div className="space-y-4 p-4">
       <div className="flex items-center gap-2">
         <Link href="/store" aria-label={t('common.back')} className="grid h-11 w-11 place-items-center rounded-full text-xl text-navy active:bg-slate-200">←</Link>
-        <h1 className="text-xl font-extrabold text-navy">{t('store.myOrders')}</h1>
+        <h1 className="page-title">{t('store.myOrders')}</h1>
       </div>
       {data.orders.length === 0 && <p className="py-12 text-center text-slate-500">{t('store.noOrders')}</p>}
       {data.orders.map((o) => {
@@ -47,7 +47,7 @@ export default function OrdersPage() {
                       {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span aria-hidden>{CATEGORY_ICON[i.category] ?? '🎁'}</span>}
                     </div>
                     <div className="flex-1 text-sm"><div className="font-semibold">{i.name}</div><div className="text-slate-500">× {i.quantity}</div></div>
-                    <div className="font-mono text-sm font-bold text-amber-brand">{num(i.lineTotal)}</div>
+                    <div className="font-mono text-sm font-bold text-orange-ink">{num(i.lineTotal)}</div>
                   </li>
                 );
               })}

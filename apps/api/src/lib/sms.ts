@@ -6,7 +6,7 @@ import { config } from '../config.js';
  */
 export async function sendOtpSms(phone: string, otp: string): Promise<void> {
   if (config.smsProvider === 'console') {
-    if (config.isProd) throw new Error('SMS_PROVIDER=console is not allowed in production');
+    if (config.isProd && !config.demoMode) throw new Error('SMS_PROVIDER=console is only allowed in production with DEMO_MODE=true');
     if (config.env !== 'test') console.log(`[sms:console] OTP for ${phone}: ${otp}`);
     return;
   }

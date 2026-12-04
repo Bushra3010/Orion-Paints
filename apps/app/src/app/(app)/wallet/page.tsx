@@ -39,37 +39,40 @@ export default function WalletPage() {
   if (error) return <ErrorState error={error} onRetry={() => setPage(1)} />;
   if (!data) return <Spinner />;
   const s = data.summary;
-  const tiles: [Key, number, string][] = [
-    ['wallet.earned', s.earnedScans, 'text-emerald-600'],
-    ['wallet.bonus', s.bonuses, 'text-emerald-600'],
-    ['wallet.store', s.redeemedStore, 'text-bad'],
-    ['wallet.kawach', s.kawachDeductions, 'text-bad'],
+  const tiles: [Key, number, string, string][] = [
+    ['wallet.earned', s.earnedScans, 'text-emerald-700', 'bg-emerald-500'],
+    ['wallet.bonus', s.bonuses, 'text-emerald-700', 'bg-mango'],
+    ['wallet.store', s.redeemedStore, 'text-rose-600', 'bg-amber-brand'],
+    ['wallet.kawach', s.kawachDeductions, 'text-rose-600', 'bg-navy'],
   ];
 
   return (
     <div className="space-y-4 p-4">
-      <h1 className="text-xl font-extrabold text-navy">{t('wallet.title')}</h1>
-      <section className="rounded-3xl bg-navy p-5 text-center text-white">
-        <div className="text-sm text-white/70">{t('home.balance')}</div>
-        <div className="font-mono text-4xl font-extrabold text-mango">{num(s.balance)} <span className="text-lg">{t('common.pts')}</span></div>
+      <h1 className="page-title">{t('wallet.title')}</h1>
+      <section className="relative overflow-hidden rounded-3xl bg-navy p-6 text-center text-white shadow-[0_18px_40px_-18px_rgb(11_11_15/0.8)]">
+        <div aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-brand" />
+        <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-amber-brand/30 blur-3xl" />
+        <div className="relative text-xs font-bold uppercase tracking-[0.14em] text-white/65">{t('home.balance')}</div>
+        <div className="relative mt-1 font-mono text-5xl font-black tracking-tight text-mango">{num(s.balance)} <span className="text-lg font-extrabold text-amber-brand">{t('common.pts')}</span></div>
       </section>
       <div className="grid grid-cols-2 gap-2">
-        {tiles.map(([k, v, c]) => (
-          <Card key={k} className="p-3">
-            <div className="text-xs font-semibold text-slate-500">{t(k)}</div>
-            <div className={`font-mono text-xl font-bold ${c}`}>{num(v)}</div>
+        {tiles.map(([k, v, c, bar]) => (
+          <Card key={k} className="relative overflow-hidden p-3.5 pl-4">
+            <span aria-hidden className={`absolute inset-y-0 left-0 w-1.5 ${bar}`} />
+            <div className="text-xs font-semibold text-slate-600">{t(k)}</div>
+            <div className={`font-mono text-2xl font-black ${c}`}>{num(v)}</div>
           </Card>
         ))}
       </div>
 
       <Card>
         <div className="flex items-center justify-between gap-2 px-4 pt-3">
-          <h2 className="font-bold text-navy">{t('wallet.statement')}</h2>
+          <h2 className="font-extrabold text-navy">{t('wallet.statement')}</h2>
         </div>
         <div role="tablist" className="flex gap-2 overflow-x-auto px-4 py-3">
           {(['all', 'earned', 'store', 'kawach'] as const).map((f) => (
             <button key={f} role="tab" aria-selected={filter === f} onClick={() => { setFilter(f); setPage(1); }}
-              className={`min-h-10 whitespace-nowrap rounded-full px-4 text-sm font-semibold ${filter === f ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}`}>
+              className={`min-h-11 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-amber-brand ${filter === f ? 'bg-navy text-mango shadow-[0_6px_14px_-6px_rgb(11_11_15/0.6)]' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
               {t(`wallet.filter.${f}`)}
             </button>
           ))}

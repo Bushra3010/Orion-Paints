@@ -7,6 +7,8 @@ export interface TallyCn {
   dealerName: string;
   dealerCode: string;
   month: string;
+  /** Daily CN date (YYYY-MM-DD); monthly CNs leave it out and use the month end. */
+  date?: string;
   validScans: number;
   approvedAmount: number;
 }
@@ -25,11 +27,11 @@ export function tallyXml(cns: TallyCn[]): { xml: string; totalPaise: number } {
     const amt = money(paise / 100);
     const party = xmlEscape(cn.dealerName);
     const narration = xmlEscape(
-      `Painter loyalty coupon reimbursement for ${monthLabel(cn.month)}: ${cn.validScans} valid QR scans paid in cash at counter by ${cn.dealerName} (${cn.dealerCode}).`,
+      `Painter loyalty coupon reimbursement for ${cn.date ?? monthLabel(cn.month)}: ${cn.validScans} valid QR scans paid in cash at counter by ${cn.dealerName} (${cn.dealerCode}).`,
     );
     return `   <TALLYMESSAGE xmlns:UDF="TallyUDF">
     <VOUCHER VCHTYPE="Credit Note" ACTION="Create" OBJVIEW="Accounting Voucher View">
-     <DATE>${monthEndCompact(cn.month)}</DATE>
+     <DATE>${cn.date ? cn.date.replace(/-/g, '') : monthEndCompact(cn.month)}</DATE>
      <VOUCHERTYPENAME>Credit Note</VOUCHERTYPENAME>
      <VOUCHERNUMBER>${xmlEscape(cn.cnNumber)}</VOUCHERNUMBER>
      <REFERENCE>${xmlEscape(cn.cnNumber)}</REFERENCE>

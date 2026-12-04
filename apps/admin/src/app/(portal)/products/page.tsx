@@ -9,7 +9,7 @@ import type { Product } from '@/lib/types';
 
 type Form = Omit<Product, 'id' | 'description'> & { description: string };
 const EMPTY: Form = {
-  sku: '', name: '', category: 'Luxury Emulsion', packSize: '20 L', unit: 'L', packVolumeLitres: 20, mrp: 0, dealerPrice: 0,
+  sku: '', name: '', category: 'Interior Luxury Emulsion', packSize: '20 L', unit: 'L', packVolumeLitres: 20, mrp: 0, dealerPrice: 0,
   defaultCashValue: 0, defaultPointsValue: 0, eligibleLoyalty: true, active: true, colorSwatch: '#FFB703', description: '',
 };
 

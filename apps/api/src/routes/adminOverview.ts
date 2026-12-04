@@ -20,7 +20,7 @@ adminOverviewRouter.get('/', async (_req, res) => {
        (SELECT COALESCE(SUM(total_coupon_cash_value + adjustments), 0) FROM dealer_credit_notes
           WHERE status IN ('draft', 'under_verification')) AS "pendingCnAmount",
        (SELECT COUNT(*)::int FROM fraud_alerts WHERE status = 'investigating' AND severity_num >= 80) AS "openHighSeverityAlerts",
-       (SELECT COUNT(*)::int FROM factory_orders WHERE status IN ('submitted', 'processing', 'dispatched')) AS "openFactoryOrders",
+       (SELECT COUNT(*)::int FROM factory_orders WHERE status IN ('backorder', 'submitted', 'processing', 'dispatched')) AS "openFactoryOrders",
        (SELECT COUNT(*)::int FROM reward_orders WHERE status IN ('confirmed', 'processing', 'dispatched')) AS "openRewardOrders",
        (SELECT COUNT(*)::int FROM kawach_policies WHERE status = 'pending_submission') AS "kawachToForward",
        (SELECT COUNT(*)::int FROM kawach_policies WHERE status = 'submitted_to_insurer') AS "kawachWithInsurer",

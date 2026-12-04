@@ -8,12 +8,14 @@ import { requirePermission } from '../middleware/auth.js';
 export const adminProductsRouter = Router();
 
 export const PRODUCT_CATEGORIES = [
-  'Luxury Emulsion',
-  'Exterior Weatherproof',
-  'Primers & Undercoats',
-  'PU Enamel',
-  'Waterproofing',
-  'Wall Putty',
+  'Interior Emulsion',
+  'Interior Washable Emulsion',
+  'Interior Luxury Emulsion',
+  'Exterior Emulsion',
+  'Exterior Premium Emulsion',
+  'Hi-Gloss Enamel',
+  'Cement (Powder)',
+  'Other',
 ] as const;
 
 const money = z.number().nonnegative().max(9_999_999).multipleOf(0.01);

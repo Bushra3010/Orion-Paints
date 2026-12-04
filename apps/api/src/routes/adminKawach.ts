@@ -7,7 +7,9 @@ import { HttpError } from '../lib/errors.js';
 import { csvRow } from '../lib/export.js';
 import { isPdf, readStored, saveFile, singleUpload } from '../lib/storage.js';
 import { requirePermission } from '../middleware/auth.js';
-import { cancelApplication, forwardToInsurer, getSettings, issuePolicy, loadPolicy, POLICY_SELECT } from '../services/kawach.js';
+import {
+  cancelApplication, formatMembers, forwardToInsurer, getSettings, issuePolicy, loadPolicy, POLICY_SELECT, updatePolicyCoverage,
+} from '../services/kawach.js';
 
 /** Module 6: Orion Suraksha Kawach operations desk. */
 export const adminKawachRouter = Router();
@@ -19,20 +21,33 @@ adminKawachRouter.get('/settings', requirePermission('kawach', 'view'), async (_
   res.json({ settings: await getSettings() });
 });
 
-/** Dynamic premium: changes the cost of every future enrolment/renewal; applications already made keep their price. */
+const coverage = z.number().int('Cover must be a whole rupee amount').min(config.kawach.minCoverage).max(config.kawach.maxCoverage);
+
+/**
+ * Dynamic premium and plan-wide cover (GHI family floater sum insured): both apply to every future
+ * enrolment/renewal only; applications already made keep their price and cover.
+ */
 adminKawachRouter.patch('/settings', requirePermission('kawach', 'edit'), async (req, res) => {
   const body = z.object({
-    annualPointsCost: z.number().int().min(1).max(1_000_000),
+    annualPointsCost: z.number().int().min(1).max(1_000_000).optional(),
+    coverageAmount: coverage.optional(),
     helpline: z.string().trim().min(3).max(30).optional(),
-  }).parse(req.body);
+  }).refine((b) => b.annualPointsCost !== undefined || b.coverageAmount !== undefined || b.helpline !== undefined,
+    'Send annualPointsCost, coverageAmount or helpline').parse(req.body);
   const before = await getSettings();
   await pool.query(
-    `UPDATE kawach_settings SET annual_points_cost = $1, helpline = COALESCE($2, helpline), updated_by = $3, updated_at = NOW() WHERE id = 1`,
-    [body.annualPointsCost, body.helpline ?? null, req.admin!.id],
+    `UPDATE kawach_settings SET annual_points_cost = COALESCE($1, annual_points_cost), coverage_amount = COALESCE($2, coverage_amount),
+       helpline = COALESCE($3, helpline), updated_by = $4, updated_at = NOW() WHERE id = 1`,
+    [body.annualPointsCost ?? null, body.coverageAmount ?? null, body.helpline ?? null, req.admin!.id],
   );
+  const settings = await getSettings();
   await auditFromReq(req, { action: 'kawach.settings', entityType: 'kawach_settings', entityId: null,
-    metadata: { from: before.annualPointsCost, to: body.annualPointsCost, helpline: body.helpline } });
-  res.json({ settings: await getSettings() });
+    metadata: {
+      from: before.annualPointsCost, to: settings.annualPointsCost,
+      coverageFrom: before.coverageAmount, coverageTo: settings.coverageAmount,
+      helpline: body.helpline,
+    } });
+  res.json({ settings });
 });
 
 adminKawachRouter.get('/', requirePermission('kawach', 'view'), async (req, res) => {
@@ -76,7 +91,7 @@ adminKawachRouter.get('/', requirePermission('kawach', 'view'), async (req, res)
 adminKawachRouter.get('/insurer-packet', requirePermission('kawach', 'export'), async (req, res) => {
   const { status } = z.object({ status: z.enum(['submitted_to_insurer', 'pending_submission']).default('submitted_to_insurer') }).parse(req.query);
   const { rows } = await pool.query(
-    `SELECT k.id, k.request_date, k.forwarded_date, k.coverage_amount, k.nominee_snapshot, k.renewal_of,
+    `SELECT k.id, k.request_date, k.forwarded_date, k.coverage_amount, k.nominee_snapshot, k.members, k.renewal_of,
             prev.policy_number AS prev_policy, p.name, p.phone, p.city, p.region, p.address, p.pincode,
             p.kyc_doc_type, p.kyc_doc_number, d.name AS dealer
      FROM kawach_policies k JOIN painters p ON p.id = k.painter_id
@@ -87,10 +102,11 @@ adminKawachRouter.get('/insurer-packet', requirePermission('kawach', 'export'), 
   );
   const lines = [
     csvRow(['Application Ref', 'Type', 'Previous Policy No', 'Member Name', 'Mobile', 'City', 'Region', 'Address', 'PIN',
-      'KYC Doc Type', 'KYC Doc Number', 'Nominee Name', 'Nominee Relation', 'Nominee Mobile', 'Sum Insured (INR)', 'Requested On', 'Forwarded On', 'Mapped Dealer']),
+      'KYC Doc Type', 'KYC Doc Number', 'Nominee Name', 'Nominee Relation', 'Nominee Mobile', 'Plan', 'Lives Covered', 'Family Members',
+      'Sum Insured (INR)', 'Requested On', 'Forwarded On', 'Mapped Dealer']),
     ...rows.map((r) => csvRow([r.id, r.renewal_of ? 'Renewal' : 'New', r.prev_policy ?? '', r.name, r.phone, r.city, r.region, r.address ?? '', r.pincode ?? '',
       r.kyc_doc_type ?? '', r.kyc_doc_number ?? '', r.nominee_snapshot?.name ?? '', r.nominee_snapshot?.relation ?? '', r.nominee_snapshot?.phone ?? '',
-      Number(r.coverage_amount).toFixed(2), new Date(r.request_date).toISOString().slice(0, 10),
+      'GHI Family Floater', 1 + (r.members?.length ?? 0), formatMembers(r.members), Number(r.coverage_amount).toFixed(2), new Date(r.request_date).toISOString().slice(0, 10),
       r.forwarded_date ? new Date(r.forwarded_date).toISOString().slice(0, 10) : '', r.dealer ?? ''])),
   ];
   await auditFromReq(req, { action: 'kawach.insurer_packet', entityType: 'kawach_policy', entityId: null, metadata: { status, count: rows.length } });
@@ -145,6 +161,16 @@ adminKawachRouter.post('/:id/issue', requirePermission('kawach', 'edit'),
       metadata: { policyNumber: body.policyNumber, cardMemberId: body.cardMemberId, file: name, bytes: file.size } });
     res.json({ policy });
   });
+
+/** Per-policy cover change (sum insured of one painter's GHI floater), with a reason; audited with from/to. */
+adminKawachRouter.patch('/:id/coverage', requirePermission('kawach', 'edit'), async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const body = z.object({ coverageAmount: coverage, reason: z.string().trim().min(3).max(500) }).parse(req.body);
+  const { from, policy } = await updatePolicyCoverage(id, body.coverageAmount);
+  await auditFromReq(req, { action: 'kawach.coverage', entityType: 'kawach_policy', entityId: id,
+    metadata: { from, to: body.coverageAmount, reason: body.reason } });
+  res.json({ policy });
+});
 
 adminKawachRouter.post('/:id/cancel', requirePermission('kawach', 'approve'), async (req, res) => {
   const id = z.string().uuid().parse(req.params.id);

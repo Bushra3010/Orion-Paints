@@ -6,17 +6,18 @@ import { Alert, Badge, Button, buttonClass, Field, Input, Modal, Spinner, toast 
 import { api, apiUpload } from '@/lib/api';
 import { formatDate, formatDateTime, formatINR, formatNum } from '@/lib/format';
 import type { KawachPolicy } from '@/lib/types';
-import { KAWACH_LABEL, kawachTone } from './shared';
+import { KAWACH_LABEL, kawachTone, MEMBER_LABEL, ageOn } from './shared';
 
 export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const can = useCan();
   const [k, setK] = useState<KawachPolicy | null>(null);
-  const [mode, setMode] = useState<'none' | 'issue' | 'cancel'>('none');
+  const [mode, setMode] = useState<'none' | 'issue' | 'cancel' | 'cover'>('none');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ cardMemberId: '', policyNumber: '', issuedDate: '', expiryDate: '' });
   const [reason, setReason] = useState('');
+  const [cover, setCover] = useState({ amount: '', reason: '' });
 
   useEffect(() => {
     api<{ policy: KawachPolicy }>(`/admin/kawach/${id}`).then((r) => setK(r.policy)).catch((e) => setError(e.message));
@@ -60,12 +61,27 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
     run(() => api(`/admin/kawach/${id}/cancel`, { method: 'POST', body: { reason } }), `Application cancelled · ${formatNum(k?.annualPointsCost ?? 0)} points refunded`);
   };
 
+  function openCover() {
+    setCover({ amount: String(k?.coverageAmount ?? ''), reason: '' });
+    setError('');
+    setMode('cover');
+  }
+  const submitCover = (e: FormEvent) => {
+    e.preventDefault();
+    const amount = Number(cover.amount);
+    run(() => api(`/admin/kawach/${id}/coverage`, { method: 'PATCH', body: { coverageAmount: amount, reason: cover.reason.trim() } }),
+      `Cover changed to ${formatINR(amount, true)} for ${k?.painterName ?? 'this painter'}`);
+  };
+
   const steps = k ? [
     { label: 'Applied in app', at: k.requestDate, done: true },
     { label: 'Forwarded to insurer', at: k.forwardedDate, done: Boolean(k.forwardedDate), by: k.forwardedBy },
     { label: 'Card issued', at: k.issuedDate && k.status !== 'submitted_to_insurer' ? k.issuedDate : null, done: Boolean(k.policyNumber), by: k.issuedBy },
   ] : [];
   const edit = can('kawach', 'edit');
+  const coverEditable = edit && k !== null && !['cancelled', 'expired'].includes(k.effectiveStatus);
+  const members = k?.members ?? [];
+  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <Modal open wide title={k ? `Suraksha Kawach · ${k.painterName}` : 'Suraksha Kawach'} onClose={onClose}>
@@ -101,7 +117,13 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
             <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Nominee</dt><dd>{k.nominee?.name ?? '—'} ({k.nominee?.relation ?? '—'})<div className="font-mono text-xs text-slate-500">{k.nominee?.phone}</div></dd></div>
-            <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Cover</dt><dd>{formatINR(k.coverageAmount, true)}<div className="text-xs text-slate-500">{formatNum(k.annualPointsCost)} points paid</div></dd></div>
+            <div>
+              <dt className="flex items-center gap-2 text-[11px] font-semibold uppercase text-slate-500">
+                Cover · GHI family floater
+                {coverEditable && mode === 'none' && <button type="button" className="normal-case text-orange-ink hover:underline" onClick={openCover}>Edit</button>}
+              </dt>
+              <dd>{formatINR(k.coverageAmount, true)}<div className="text-xs text-slate-500">{formatNum(k.annualPointsCost)} points paid</div></dd>
+            </div>
             <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Auto-renew</dt><dd>{k.autoRenew ? 'On' : 'Off'}</dd></div>
             {k.policyNumber && <>
               <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Policy number</dt><dd className="font-mono">{k.policyNumber}</dd></div>
@@ -109,6 +131,25 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
               <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Cover period</dt><dd>{formatDate(k.issuedDate)} – {formatDate(k.expiryDate)}</dd></div>
             </>}
           </dl>
+
+          <div className="rounded-md border border-slate-200">
+            <div className="border-b border-slate-100 px-3 py-1.5 text-[11px] font-semibold uppercase text-slate-500">
+              Lives covered ({1 + members.length}) · painter + family
+            </div>
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-slate-100">
+                <tr><td className="px-3 py-1.5 font-medium">{k.painterName}</td><td className="px-3 py-1.5 text-slate-500">Self (painter)</td><td className="px-3 py-1.5" /></tr>
+                {members.map((m, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-1.5 font-medium">{m.name}</td>
+                    <td className="px-3 py-1.5 text-slate-500">{MEMBER_LABEL[m.relation] ?? m.relation}</td>
+                    <td className="px-3 py-1.5 text-right text-xs text-slate-500">{formatDate(m.dob)} · {ageOn(m.dob, today)} yrs</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {members.length === 0 && <div className="px-3 pb-2 text-xs text-slate-500">No spouse or children listed: the painter alone is covered.</div>}
+          </div>
 
           {k.hasDocument && (
             <div className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2 text-sm">
@@ -144,6 +185,19 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
                 <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Uploading…' : k.status === 'active' ? 'Save changes' : 'Issue Kawach Card'}</Button>
                 <Button type="button" onClick={() => setMode('none')}>Back</Button>
               </div>
+            </form>
+          )}
+
+          {mode === 'cover' && (
+            <form onSubmit={submitCover} className="flex flex-wrap items-end gap-2 rounded-md bg-slate-50 p-3">
+              <Field label="Cover for this policy (₹)" className="w-44" hint={`Plan-wide cover is set on the Kawach page; this changes ${k.painterName} only.`}>
+                <Input required autoFocus type="number" min={10000} max={100000000} step={1} value={cover.amount} onChange={(e) => setCover((x) => ({ ...x, amount: e.target.value }))} className="font-mono" />
+              </Field>
+              <Field label="Reason (kept in the audit log)" className="min-w-64 flex-1">
+                <Input required minLength={3} maxLength={500} value={cover.reason} onChange={(e) => setCover((x) => ({ ...x, reason: e.target.value }))} />
+              </Field>
+              <Button type="submit" variant="primary" disabled={busy}>Save cover</Button>
+              <Button type="button" onClick={() => setMode('none')}>Back</Button>
             </form>
           )}
 

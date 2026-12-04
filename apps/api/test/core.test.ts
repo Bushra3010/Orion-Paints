@@ -104,7 +104,7 @@ describe('products', () => {
     expect(bad.status).toBe(400);
     const p = await createProduct(admin.token);
     const dup = await api().post('/api/v1/admin/products').set(bearer(admin.token)).send({
-      sku: p.sku, name: 'Dup', category: 'Wall Putty', packSize: '40 Kg', unit: 'Kg', packVolumeLitres: 40, mrp: 10, dealerPrice: 9, defaultCashValue: 1, defaultPointsValue: 1,
+      sku: p.sku, name: 'Dup', category: 'Other', packSize: '40 Kg', unit: 'Kg', packVolumeLitres: 40, mrp: 10, dealerPrice: 9, defaultCashValue: 1, defaultPointsValue: 1,
     });
     expect(dup.status).toBe(409);
     const patched = await api().patch(`/api/v1/admin/products/${p.id}`).set(bearer(admin.token)).send({ defaultCashValue: 175 });
