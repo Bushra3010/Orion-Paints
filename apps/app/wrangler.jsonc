@@ -10,6 +10,6 @@
   "observability": { "enabled": true },
   "vars": {
     // Filled in by deploy/cloudflare/deploy.sh with the API Worker's URL.
-    "ORION_API_URL": "https://orion-api.REPLACE_WITH_SUBDOMAIN.workers.dev/api/v1"
+    "ORION_API_URL": "https://orion-api.orionpaints01.workers.dev/api/v1"
   }
 }

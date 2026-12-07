@@ -15,7 +15,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "id": "23f9b43a915443cb9e9ade2577b3ad51",
       // wrangler dev talks straight to the local dev database instead
       "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5433/orion_paints_db"
     }
