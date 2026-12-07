@@ -119,7 +119,7 @@ export default function IntelligencePage() {
                           <span className="w-24 text-right font-mono text-xs">{s.adoptionPct}% · {s.dealersOrdering}/{s.activeDealers}</span>
                         </div>
                       </td>
-                      <td className={`${td} text-right font-mono`}>{formatNum(Math.round(s.volume))} {s.unit}</td>
+                      <td className={`${td} text-right font-mono`}>{formatNum(Math.round(s.volume))} {s.unit === 'ML' ? 'L' : s.unit}</td>
                       <td className={`${td} text-right font-mono`}>{formatNum(s.scans)}</td>
                       <td className={`${td} text-right font-mono`}>{s.scansPerMonth}</td>
                       <td className={`${td} text-right font-mono`}>{formatNum(s.painters)}</td>

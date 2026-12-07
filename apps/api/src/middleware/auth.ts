@@ -21,6 +21,8 @@ export interface AdminUser {
   approval_limit: number;
   permissions: Permissions;
   must_change_password: boolean;
+  /** Field salesman (department "Salesman"): only ever sees dealers mapped to them (dealers.salesman_id). */
+  is_salesman: boolean;
 }
 export interface DealerAccount {
   id: string;
@@ -72,7 +74,8 @@ export const requireRole = (...roles: Role[]): RequestHandler => (req, _res, nex
 /** Loads the staff record on every request so permission or status changes take effect immediately. */
 export const loadAdmin: RequestHandler = async (req, _res, next) => {
   const { rows } = await pool.query(
-    `SELECT id, name, email, department, role_name, region, approval_limit, permissions, must_change_password
+    `SELECT id, name, email, department, role_name, region, approval_limit, permissions, must_change_password,
+            (department = 'Salesman') AS is_salesman
      FROM internal_users WHERE id = $1 AND status = 'active'`,
     [req.auth!.sub],
   );
@@ -118,19 +121,58 @@ export const regionScope = (admin: AdminUser | undefined): string | null =>
   !admin || !admin.region || admin.region === 'All India' ? null : admin.region;
 
 /**
- * Router.param guard: answers 404 when a region-restricted staff member asks for a record in another region.
- * `sql` takes the record id as $1 and returns its region.
+ * Salesman restriction: a field salesman only sees dealers mapped to them (dealers.salesman_id) and everything
+ * linked to those dealers (ledger, orders, painters, credit notes, Kawach, scans, alerts). Returns the salesman's
+ * id when restricted, null otherwise.
+ */
+export const salesmanScope = (admin: AdminUser | undefined): string | null => (admin?.is_salesman ? admin.id : null);
+
+/**
+ * SQL condition limiting a dealer-id expression to the dealers the salesman `placeholder` ($n, uuid or NULL) may see.
+ * NULL means unrestricted, so the same statement serves admins and salesmen.
+ */
+export const salesmanDealerSql = (dealerIdExpr: string, placeholder: string) =>
+  `(${placeholder}::uuid IS NULL OR ${dealerIdExpr} IN (SELECT sd.id FROM dealers sd WHERE sd.salesman_id = ${placeholder}::uuid))`;
+
+/**
+ * The one helper list endpoints use: pushes the salesman id onto `params` and returns the WHERE condition for
+ * `dealerIdExpr`, or null when the staff member is not a salesman (nothing pushed).
+ */
+export function dealerScope(admin: AdminUser | undefined, dealerIdExpr: string, params: unknown[]): string | null {
+  const id = salesmanScope(admin);
+  if (!id) return null;
+  params.push(id);
+  return salesmanDealerSql(dealerIdExpr, `$${params.length}`);
+}
+
+/** 404 when a salesman names a dealer that is not mapped to them (e.g. enrolling a painter under another salesman's dealer). */
+export async function assertDealerAccess(admin: AdminUser | undefined, dealerId: string, label = 'Dealer not found') {
+  const sid = salesmanScope(admin);
+  if (!sid) return;
+  const { rows } = await pool.query(`SELECT salesman_id FROM dealers WHERE id = $1`, [dealerId]);
+  if (rows[0]?.salesman_id !== sid) throw new HttpError(404, 'not_found', label);
+}
+
+/**
+ * Router.param guard: answers 404 when a restricted staff member asks for a record outside their scope.
+ * `sql` takes the record id as $1 and returns `region` (checked for region-restricted staff when selected) and/or
+ * `salesman_id` of the record's dealer (always checked for salesmen; a record without it is out of their scope).
  */
 export function regionGuard(sql: string) {
   return (req: Request, _res: Response, next: NextFunction, id: string) => {
     const region = regionScope(req.admin);
-    if (!region || !/^[0-9a-f-]{36}$/i.test(id)) return next();
+    const salesman = salesmanScope(req.admin);
+    if ((!region && !salesman) || !/^[0-9a-f-]{36}$/i.test(id)) return next();
     pool.query(sql, [id]).then(({ rows }) => {
-      if (rows[0] && rows[0].region !== region) next(new HttpError(404, 'not_found', 'Not found'));
+      const r = rows[0];
+      if (r && region && 'region' in r && r.region !== region) next(new HttpError(404, 'not_found', 'Not found'));
+      else if (r && salesman && r.salesman_id !== salesman) next(new HttpError(404, 'not_found', 'Not found'));
       else next();
     }, next);
   };
 }
+/** Same guard, named for routes that only check the salesman mapping. */
+export const scopeGuard = regionGuard;
 
 export function fullPermissions(): Permissions {
   return Object.fromEntries(MODULES.map((m) => [m, Object.fromEntries(ACTIONS.map((a) => [a, true]))]));

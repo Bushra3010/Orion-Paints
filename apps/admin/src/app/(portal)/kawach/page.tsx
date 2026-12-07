@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { formatDate, formatDateTime, formatINR, formatNum } from '@/lib/format';
 import type { KawachPolicy, KawachSettings } from '@/lib/types';
 import { KawachDetail } from './KawachDetail';
-import { KAWACH_LABEL, kawachTone } from './shared';
+import { KAWACH_COVERS, KAWACH_LABEL, KAWACH_MAX_COVER, KAWACH_MIN_COVER, kawachTone } from './shared';
 
 type Filter = 'pending_submission' | 'submitted_to_insurer' | 'active' | 'expiring' | 'expired' | 'cancelled' | 'all';
 interface ListResponse { policies: KawachPolicy[]; statusCounts: { status: string; n: number }[]; settings: KawachSettings }
@@ -57,7 +57,7 @@ export default function KawachPage() {
 
   return (
     <>
-      <PageHeader title="Orion Suraksha Kawach" subtitle="Painter Group Health Insurance (GHI) · family floater (painter + spouse + children) · applications → insurer desk → card issued"
+      <PageHeader title="Orion Suraksha Kawach" subtitle={`Cashless medical cover for the registered painter only (family not covered) · up to ${formatINR(KAWACH_MAX_COVER, true)} · at our insurance partner's network (tie-up) hospitals · applications → insurer desk → card issued`}
         actions={can('kawach', 'export') && (
           <a className={buttonClass('secondary')} href="/bff/api/admin/kawach/insurer-packet" download>⬇ Insurer packet (CSV)</a>
         )} />
@@ -100,7 +100,7 @@ export default function KawachPage() {
                     </th>
                   )}
                   <th className={th}>Painter</th><th className={th}>KYC</th><th className={th}>Nominee</th><th className={th}>Dealer</th>
-                  <th className={th}>Requested</th><th className={`${th} text-right`}>Points</th><th className={th}>Policy / cover</th><th className={th}>Status</th>
+                  <th className={th}>Requested</th><th className={`${th} text-right`}>Points</th><th className={th}>Policy / cover (painter only)</th><th className={th}>Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -116,12 +116,13 @@ export default function KawachPage() {
                     )}
                     <td className={`${td} min-w-44`}><button className="font-medium text-navy hover:underline">{p.painterName}</button><div className="font-mono text-xs text-slate-500">{p.painterPhone} · {p.painterCity}</div></td>
                     <td className={td}><Badge tone={p.kycStatus === 'verified' ? 'ok' : p.kycStatus === 'rejected' ? 'bad' : 'warn'}>{p.kycStatus}</Badge></td>
-                    <td className={`${td} text-xs`}>{p.nominee?.name ?? '—'}<div className="text-slate-500">{p.nominee?.relation}{p.members?.length ? ` · +${p.members.length} family` : ''}</div></td>
+                    <td className={`${td} text-xs`}>{p.nominee?.name ?? '—'}<div className="text-slate-500">{p.nominee?.relation}</div></td>
                     <td className={`${td} text-xs`}>{p.dealerName ?? '—'}</td>
                     <td className={`${td} whitespace-nowrap text-xs`}>{formatDateTime(p.requestDate)}{p.renewalOf && <div className="text-slate-500">Renewal</div>}</td>
                     <td className={`${td} text-right font-mono`}>{formatNum(p.annualPointsCost)}</td>
                     <td className={`${td} text-xs`}>
                       {p.policyNumber ? <><span className="font-mono">{p.policyNumber}</span><div className="text-slate-500">{formatDate(p.issuedDate)} – {formatDate(p.expiryDate)}</div></> : '—'}
+                      <div className="text-slate-500">{formatINR(p.coverageAmount, true)} · painter only</div>
                     </td>
                     <td className={td}><Badge tone={kawachTone(p.effectiveStatus)}>{KAWACH_LABEL[p.effectiveStatus] ?? p.effectiveStatus}</Badge></td>
                   </tr>
@@ -173,9 +174,9 @@ function PremiumCard({ settings, canEdit, onSaved }: { settings: KawachSettings 
         <form onSubmit={save} className="mt-1.5 space-y-1.5">
           <div className="flex items-end gap-1.5">
             <Field label="Points per year" className="w-28"><Input autoFocus required type="number" min={1} step={1} value={cost} onChange={(e) => setCost(e.target.value)} className="font-mono" /></Field>
-            <Field label="Family floater cover (₹)" className="w-36"><Input required type="number" min={10000} max={100000000} step={1} value={cover} onChange={(e) => setCover(e.target.value)} className="font-mono" /></Field>
+            <Field label={`Painter cover (₹, max ${formatINR(KAWACH_MAX_COVER, true)})`} className="w-40"><Input required type="number" min={KAWACH_MIN_COVER} max={KAWACH_MAX_COVER} step={1} value={cover} onChange={(e) => setCover(e.target.value)} className="font-mono" /></Field>
           </div>
-          <div className="text-[11px] text-slate-500">Applies to new enrolments and renewals only.</div>
+          <div className="text-[11px] text-slate-500">Cashless cover for the painter only. Applies to new enrolments and renewals only.</div>
           <div className="flex gap-1.5">
             <Button type="submit" size="sm" variant="primary" disabled={busy}>Save</Button>
             <Button type="button" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
@@ -185,7 +186,8 @@ function PremiumCard({ settings, canEdit, onSaved }: { settings: KawachSettings 
         <>
           <div className="mt-1.5 font-mono text-xl font-bold text-navy">{settings ? `${formatNum(settings.annualPointsCost)} Pts` : '—'}</div>
           <div className="mt-1 text-xs text-slate-500">
-            {settings ? `${formatINR(settings.coverageAmount, true)} GHI family floater · helpline ${settings.helpline}` : ' '}
+            {settings ? `${formatINR(settings.coverageAmount, true)} cashless · helpline ${settings.helpline}` : ' '}
+            {settings && <div className="font-medium text-slate-600">{KAWACH_COVERS}</div>}
             {settings?.updatedBy && <div>Changed {formatDate(settings.updatedAt)} by {settings.updatedBy}</div>}
           </div>
         </>

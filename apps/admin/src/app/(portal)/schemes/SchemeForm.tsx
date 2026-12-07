@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Alert, Button, Field, Input, Modal, Select, toast } from '@/components/ui';
 import { api, apiUpload } from '@/lib/api';
 import { DEALER_REGIONS } from '@/lib/types';
-import { REWARD_GRADIENT, REWARD_ICON, REWARD_LABEL, type RewardType, type Scheme } from './shared';
+import { productLabel, REWARD_GRADIENT, REWARD_ICON, REWARD_LABEL, type RewardType, type Scheme, type SchemeProduct } from './shared';
 
 const istToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const textarea = 'w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm focus:border-amber-brand focus:outline-none focus:ring-2 focus:ring-mango/40';
@@ -19,6 +19,7 @@ export function SchemeForm({ scheme, onClose, onSaved }: { scheme: Scheme | null
   });
   const [allRegions, setAllRegions] = useState(!scheme?.eligibleRegions?.length);
   const [regions, setRegions] = useState<string[]>(scheme?.eligibleRegions ?? []);
+  const [productIds, setProductIds] = useState<string[]>(scheme?.products?.map((p) => p.id) ?? []);
   const [banner, setBanner] = useState<File | null>(null);
   const [removeBanner, setRemoveBanner] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +37,7 @@ export function SchemeForm({ scheme, onClose, onSaved }: { scheme: Scheme | null
     setError('');
     const terms = {
       targetMetric: f.targetMetric, targetValue: Number(f.targetValue), eligibleRegions: allRegions ? null : regions,
-      minKycVerified: f.minKycVerified, startDate: f.startDate,
+      minKycVerified: f.minKycVerified, startDate: f.startDate, productIds,
     };
     const body = {
       title: f.title, description: f.description || null, rewardType: f.rewardType, rewardDescription: f.rewardDescription, endDate: f.endDate,
@@ -78,7 +79,7 @@ export function SchemeForm({ scheme, onClose, onSaved }: { scheme: Scheme | null
         {error && <div className="sm:col-span-2"><Alert>{error}</Alert></div>}
         {locked && (
           <div className="sm:col-span-2">
-            <Alert tone="warn">This scheme is live. Target, eligibility and start date are locked because dealers already decided on them. You can still change the wording, banner and extend the end date.</Alert>
+            <Alert tone="warn">This scheme is live. Target, products, eligibility and start date are locked because dealers already decided on them. You can still change the wording, banner and extend the end date.</Alert>
           </div>
         )}
 
@@ -137,6 +138,8 @@ export function SchemeForm({ scheme, onClose, onSaved }: { scheme: Scheme | null
           <Input required type="date" value={f.endDate} min={locked ? today : f.startDate} onChange={set('endDate')} />
         </Field>
 
+        <ProductPicker value={productIds} onChange={setProductIds} selected={scheme?.products ?? []} disabled={locked} />
+
         <fieldset className="sm:col-span-2" disabled={locked}>
           <legend className="mb-1 text-xs font-semibold text-slate-600">Eligible dealers</legend>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
@@ -157,5 +160,85 @@ export function SchemeForm({ scheme, onClose, onSaved }: { scheme: Scheme | null
         </fieldset>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Searchable multi-select of active, loyalty-eligible products, grouped by category. Nothing ticked = every product
+ * counts. `selected` keeps products already on the scheme visible even if they were discontinued since.
+ */
+function ProductPicker({ value, onChange, selected, disabled }: {
+  value: string[]; onChange: (ids: string[]) => void; selected: SchemeProduct[]; disabled: boolean;
+}) {
+  const [all, setAll] = useState<SchemeProduct[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    api<{ products: SchemeProduct[] }>('/admin/schemes/products').then((r) => setAll(r.products), (e: Error) => setLoadError(e.message));
+  }, []);
+
+  const products = useMemo(() => {
+    const list = [...(all ?? [])];
+    for (const p of selected) if (!list.some((x) => x.id === p.id)) list.push(p);
+    return list;
+  }, [all, selected]);
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const groups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const m = new Map<string, SchemeProduct[]>();
+    for (const p of products) {
+      if (q && !`${p.name} ${p.packSize} ${p.sku} ${p.category}`.toLowerCase().includes(q)) continue;
+      m.set(p.category, [...(m.get(p.category) ?? []), p]);
+    }
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [products, search]);
+
+  const toggle = (id: string, on: boolean) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
+  const setGroup = (ids: string[], on: boolean) => onChange(on ? [...new Set([...value, ...ids])] : value.filter((x) => !ids.includes(x)));
+
+  return (
+    <fieldset className="sm:col-span-2" disabled={disabled}>
+      <legend className="mb-1 text-xs font-semibold text-slate-600">Products that count</legend>
+      <p className="mb-2 text-[11px] text-slate-500">
+        {value.length === 0
+          ? 'No product selected — scans of all products count toward this scheme.'
+          : `Only scans of the ${value.length} selected product${value.length === 1 ? '' : 's'} count toward the target; other products do not.`}
+      </p>
+      {value.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {value.map((id) => (
+            <span key={id} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-navy ring-1 ring-amber-200">
+              {byId.get(id) ? productLabel(byId.get(id)!) : 'Product'}
+              {!disabled && <button type="button" aria-label="Remove product" className="text-slate-500 hover:text-bad" onClick={() => toggle(id, false)}>×</button>}
+            </span>
+          ))}
+          {!disabled && <button type="button" className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => onChange([])}>Clear (all products)</button>}
+        </div>
+      )}
+      <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search products by name, pack or SKU" aria-label="Search products" />
+      <div className="mt-2 max-h-56 overflow-y-auto rounded-md border border-slate-200">
+        {loadError ? <div className="p-3 text-xs text-bad">{loadError}</div>
+          : !all ? <div className="p-3 text-xs text-slate-500">Loading products…</div>
+          : groups.length === 0 ? <div className="p-3 text-xs text-slate-500">No products match.</div>
+          : groups.map(([category, items]) => {
+            const ids = items.map((p) => p.id);
+            const allOn = ids.every((x) => value.includes(x));
+            return (
+              <div key={category} className="border-b border-slate-100 last:border-0">
+                <label className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                  <input type="checkbox" checked={allOn} onChange={(e) => setGroup(ids, e.target.checked)} /> {category}
+                </label>
+                {items.map((p) => (
+                  <label key={p.id} className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50">
+                    <input type="checkbox" checked={value.includes(p.id)} onChange={(e) => toggle(p.id, e.target.checked)} />
+                    <span className="flex-1">{p.name} <span className="text-slate-500">{p.packSize}</span></span>
+                    <span className="font-mono text-[11px] text-slate-400">{p.sku}</span>
+                  </label>
+                ))}
+              </div>
+            );
+          })}
+      </div>
+    </fieldset>
   );
 }

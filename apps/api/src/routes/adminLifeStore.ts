@@ -5,7 +5,7 @@ import { pool } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { imageExt, removeStored, saveFile, singleUpload } from '../lib/storage.js';
-import { requirePermission } from '../middleware/auth.js';
+import { dealerScope, regionGuard, requirePermission } from '../middleware/auth.js';
 import { loadRewardOrder, LS_PRODUCT_SELECT, REWARD_ORDER_SELECT, updateRewardOrder } from '../services/lifeStore.js';
 
 /** Module 4: Orion Life Store catalogue CRUD. */
@@ -157,6 +157,9 @@ adminLifeStoreRouter.post('/products/:id/image', requirePermission('lifeStore', 
 
 /** Module 3, sub-view 2: Life Store reward orders (painter → HQ fulfilment). */
 export const adminRewardOrdersRouter = Router();
+// Salesmen only see reward orders of painters mapped to their dealers (404 otherwise).
+adminRewardOrdersRouter.param('id', regionGuard(
+  `SELECT d.salesman_id FROM reward_orders o JOIN painters p ON p.id = o.painter_id LEFT JOIN dealers d ON d.id = p.mapped_dealer_id WHERE o.id = $1`));
 
 adminRewardOrdersRouter.get('/', requirePermission('lifeStore', 'view'), async (req, res) => {
   const q = z.object({
@@ -176,12 +179,17 @@ adminRewardOrdersRouter.get('/', requirePermission('lifeStore', 'view'), async (
     params.push(`%${q.search}%`);
     where.push(`(o.order_number ILIKE $${params.length} OR p.name ILIKE $${params.length} OR p.phone LIKE $${params.length} OR o.tracking_number ILIKE $${params.length})`);
   }
+  const mine = dealerScope(req.admin, 'p.mapped_dealer_id', params);
+  if (mine) where.push(mine);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const countParams: unknown[] = [];
+  const countScope = dealerScope(req.admin, 'p.mapped_dealer_id', countParams);
   const [list, total, counts] = await Promise.all([
     pool.query(`${REWARD_ORDER_SELECT} ${w} ORDER BY o.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, q.pageSize, (q.page - 1) * q.pageSize]),
     pool.query(`SELECT COUNT(*)::int AS n FROM reward_orders o JOIN painters p ON p.id = o.painter_id ${w}`, params),
-    pool.query(`SELECT status, COUNT(*)::int AS n, COALESCE(SUM(total_points), 0)::int AS points FROM reward_orders GROUP BY status`),
+    pool.query(`SELECT o.status, COUNT(*)::int AS n, COALESCE(SUM(o.total_points), 0)::int AS points
+                FROM reward_orders o JOIN painters p ON p.id = o.painter_id ${countScope ? `WHERE ${countScope}` : ''} GROUP BY o.status`, countParams),
   ]);
   res.json({ orders: list.rows, total: total.rows[0].n, page: q.page, pageSize: q.pageSize, statusCounts: counts.rows });
 });

@@ -5,7 +5,7 @@ import { pool } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { readStored } from '../lib/storage.js';
-import { applyKawach, familyMembersSchema, painterKawach } from '../services/kawach.js';
+import { applyKawach, painterKawach } from '../services/kawach.js';
 import { checkout, loadRewardOrder, REWARD_ORDER_SELECT } from '../services/lifeStore.js';
 
 /** Painter mode of the unified mobile app (PRD §4.3). Every route is scoped to the signed-in painter. */
@@ -19,7 +19,7 @@ const phone = z.string().trim().transform((s) => s.replace(/[\s-]/g, '').replace
 async function monthStats(painterId: string) {
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS scans, COALESCE(SUM(s.cash_paid), 0) AS cash, COALESCE(SUM(s.points_earned), 0)::int AS points,
-            COALESCE(SUM(CASE WHEN p.unit = 'L' THEN p.pack_volume_litres ELSE 0 END), 0) AS litres
+            COALESCE(SUM(CASE WHEN p.unit IN ('L', 'ML') THEN p.pack_volume_litres ELSE 0 END), 0) AS litres
      FROM qr_scans s JOIN qr_codes qc ON qc.id = s.qr_code_id JOIN products p ON p.id = qc.product_id
      WHERE s.painter_id = $1 AND s.status = 'valid' AND s.scanned_at >= ${MONTH_START}`,
     [painterId],
@@ -175,12 +175,11 @@ painterRouter.post('/kawach/apply', async (req, res) => {
       relation: z.string().trim().min(2).max(60),
       phone,
     }),
-    /** GHI family floater (spouse, children). Omitted on a renewal = keep the previous policy's members. */
-    members: familyMembersSchema.optional(),
+    // Cover is for the registered painter only: any other field (e.g. a stale app's `members`) is ignored.
   }).parse(req.body);
-  const policy = await applyKawach(req.painter!.id, body.nominee, body.members);
+  const policy = await applyKawach(req.painter!.id, body.nominee);
   await audit({ actorId: req.painter!.id, actorRole: 'painter', action: 'kawach.apply', entityType: 'kawach_policy', entityId: policy.id,
-    ip: req.ip ?? null, metadata: { points: policy.annualPointsCost, members: policy.members.length } });
+    ip: req.ip ?? null, metadata: { points: policy.annualPointsCost } });
   res.status(201).json({ policy, kawach: await painterKawach(req.painter!.id) });
 });
 

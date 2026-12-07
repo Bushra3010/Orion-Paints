@@ -53,7 +53,7 @@ const DICT = {
   'home.promoTitle': 'Redeem points for tools & gifts',
   'home.promoText': 'Roller kits, safety gear, home appliances and more in the Orion Life Store.',
   'home.promoCta': 'Open Life Store',
-  'home.kawachCta': 'Health cover for you, your spouse and children',
+  'home.kawachCta': 'Cashless health cover for you, up to ₹3,00,000',
 
   // Wallet
   'wallet.title': 'Reward Points Wallet',
@@ -126,9 +126,15 @@ const DICT = {
 
   // Kawach
   'kawach.title': 'Orion Suraksha Kawach',
-  'kawach.tagline': 'Group Health Insurance (GHI) · family floater for you, your spouse and children',
-  'kawach.plan': 'Group Health Insurance (GHI) · family floater',
-  'kawach.coverage': 'Family floater cover',
+  'kawach.tagline': "Cashless medical treatment for you, the registered painter · up to {amount} · at our insurance partner's network (tie-up) hospitals",
+  'kawach.plan': 'Cashless medical cover · registered painter only',
+  'kawach.coverage': 'Cashless cover (painter only)',
+  'kawach.coversOnly': 'Covers: you, the painter, only (family not covered)',
+  'kawach.insured': 'Insured',
+  'kawach.insuredSelf': '{name} (registered painter)',
+  'kawach.cashless': "Cashless treatment only at our insurance partner's network (tie-up) hospitals. Show your Kawach card at the hospital.",
+  'kawach.applyNote': 'This cover is only for you, the registered painter. Your spouse, children and other family members are not covered.',
+  'kawach.nomineeHint': 'The nominee is only for claims. The nominee is not covered by this insurance.',
   'kawach.member': 'Card member ID',
   'kawach.policy': 'Policy number',
   'kawach.nominee': 'Nominee',
@@ -165,20 +171,6 @@ const DICT = {
   'kawach.blocked.already_covered': 'Renewal opens 30 days before your cover ends.',
   'kawach.cancelled': 'Your last application was cancelled by Orion HQ and the points were refunded. Reason: {reason}',
   'kawach.daysLeft': '{days} days left',
-  'kawach.family': 'Family covered',
-  'kawach.familySelf': 'You',
-  'kawach.familyTitle': 'Family members covered',
-  'kawach.familyHint': 'One cover is shared by you, your spouse and up to {children} children under {age}.',
-  'kawach.familyAdd': '+ Add family member',
-  'kawach.familyRemove': 'Remove',
-  'kawach.familyName': 'Full name',
-  'kawach.familyRelation': 'Relation',
-  'kawach.familyDob': 'Date of birth',
-  'kawach.familyNone': 'No family members added: only you will be covered.',
-  'kawach.familyLimit': 'Up to {spouses} spouse and {children} children can be added.',
-  'kawach.relation.spouse': 'Spouse',
-  'kawach.relation.son': 'Son',
-  'kawach.relation.daughter': 'Daughter',
   'kawach.applyTitle': 'Apply for Suraksha Kawach',
   // Schemes & Offers
   'home.schemesTitle': 'Schemes & Offers',
@@ -213,6 +205,8 @@ const DICT = {
   'schemes.rewardType.gift': 'Special gift',
   'schemes.rewardType.tools': 'Tools',
   'schemes.rewardType.other': 'Offer',
+  'schemes.counts': 'Counts: {products}',
+  'schemes.countsAll': 'Counts: all Orion products',
 } as const satisfies Record<string, string>;
 
 export type Key = keyof typeof DICT;

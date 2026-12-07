@@ -4,6 +4,7 @@ import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { looksLikeToken, verifyToken } from '../lib/qrToken.js';
 import type { DealerAccount } from '../middleware/auth.js';
+import { runningSchemesForScan } from './schemes.js';
 
 export type RejectionCode =
   | 'invalid_qr'
@@ -53,10 +54,15 @@ export interface ScanInput {
   lat?: number;
   lng?: number;
   deviceId?: string;
+  /**
+   * The dealer's answer to "Add this product's volume to the running scheme?" (redeem only; default YES). NO keeps
+   * the scan out of the painter's schemes; cash and points are unaffected.
+   */
+  addToSchemes?: boolean;
 }
 
 interface Evaluated {
-  qr: { id: string; batchId: string; serial: string; cash: number; points: number; batchNumber: string };
+  qr: { id: string; batchId: string; serial: string; cash: number; points: number; batchNumber: string; productId: string };
   product: { name: string; sku: string; packSize: string };
   painter: { id: string; name: string; phone: string };
   month: string;
@@ -85,7 +91,7 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
   if (looksLikeToken(key) && !verifyToken(key)) throw new Rejection('invalid_qr', {}, { serial: key, painterId: input.painterId });
 
   const r = await q.query(
-    `SELECT qc.id, qc.batch_id, qc.serial_number, qc.cash_value, qc.points, qc.status, qc.redeemed_at,
+    `SELECT qc.id, qc.batch_id, qc.product_id, qc.serial_number, qc.cash_value, qc.points, qc.status, qc.redeemed_at,
             qb.status AS batch_status, qb.region AS batch_region, qb.batch_number,
             (qb.exp_date < (NOW() AT TIME ZONE $2)::date) AS expired,
             p.name AS product_name, p.sku, p.pack_size,
@@ -121,7 +127,8 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
   if (painter.kyc_status === 'rejected') throw new Rejection('kyc_rejected', {}, ctx);
 
   return {
-    qr: { id: qr.id, batchId: qr.batch_id, serial: qr.serial_number, cash: qr.cash_value, points: qr.points, batchNumber: qr.batch_number },
+    qr: { id: qr.id, batchId: qr.batch_id, serial: qr.serial_number, cash: qr.cash_value, points: qr.points, batchNumber: qr.batch_number,
+      productId: qr.product_id },
     product: { name: qr.product_name, sku: qr.sku, packSize: qr.pack_size },
     painter: { id: painter.id, name: painter.name, phone: painter.phone },
     month: dealer.month,
@@ -137,6 +144,8 @@ async function evaluate(q: Queryable, dealerId: string, input: ScanInput, lock: 
 export async function validateScan(dealer: DealerAccount, input: ScanInput) {
   try {
     const e = await evaluate(pool, dealer.id, input, false);
+    // Schemes this scan would count toward; when any, the app asks the dealer whether to add it (default YES).
+    const runningSchemes = await runningSchemesForScan(pool, { painterId: e.painter.id, dealerId: dealer.id, productId: e.qr.productId });
     return {
       valid: true as const,
       serial: e.qr.serial,
@@ -145,6 +154,7 @@ export async function validateScan(dealer: DealerAccount, input: ScanInput) {
       cashToPay: e.qr.cash,
       pointsToCredit: e.qr.points,
       painter: e.painter,
+      runningSchemes,
     };
   } catch (err) {
     if (err instanceof Rejection) {
@@ -271,11 +281,18 @@ export async function redeemScan(dealer: DealerAccount, input: ScanInput, ip: st
       if (upd.rowCount !== 1) throw new Rejection('already_redeemed', {}, { qrCodeId: e.qr.id, serial: e.qr.serial, painterId: e.painter.id });
       await c.query(`UPDATE qr_batches SET redeemed_count = redeemed_count + 1 WHERE id = $1`, [e.qr.batchId]);
 
+      // NO only matters when there was a running scheme to ask about; otherwise the scan keeps counting as before
+      // (e.g. toward a scheme the painter joins later in its window).
+      const running = await runningSchemesForScan(c, { painterId: e.painter.id, dealerId: dealer.id, productId: e.qr.productId });
+      const countInSchemes = input.addToSchemes !== false || running.length === 0;
+
       // 5a. Scan log (inserted before the wallet entry so the ledger can reference it).
       const scan = await c.query(
-        `INSERT INTO qr_scans (qr_code_id, qr_serial, painter_id, dealer_id, cash_paid, points_earned, status, device_fingerprint, latitude, longitude)
-         VALUES ($1,$2,$3,$4,$5,$6,'valid',$7,$8,$9) RETURNING id, scanned_at`,
-        [e.qr.id, e.qr.serial, e.painter.id, dealer.id, e.qr.cash, e.qr.points, input.deviceId ?? null, input.lat ?? null, input.lng ?? null],
+        `INSERT INTO qr_scans (qr_code_id, qr_serial, painter_id, dealer_id, cash_paid, points_earned, status, device_fingerprint, latitude, longitude,
+                               count_in_schemes)
+         VALUES ($1,$2,$3,$4,$5,$6,'valid',$7,$8,$9,$10) RETURNING id, scanned_at`,
+        [e.qr.id, e.qr.serial, e.painter.id, dealer.id, e.qr.cash, e.qr.points, input.deviceId ?? null, input.lat ?? null, input.lng ?? null,
+         countInSchemes],
       );
 
       // 4. Credit reward points (the only redeemable balance) and the informational cash summary.
@@ -297,7 +314,8 @@ export async function redeemScan(dealer: DealerAccount, input: ScanInput, ip: st
 
       await audit(
         { actorId: dealer.id, actorRole: 'dealer', action: 'qr.redeem', entityType: 'qr_code', entityId: e.qr.id, ip,
-          metadata: { serial: e.qr.serial, painterId: e.painter.id, cash: e.qr.cash, points: e.qr.points, scanId: scan.rows[0].id } },
+          metadata: { serial: e.qr.serial, painterId: e.painter.id, cash: e.qr.cash, points: e.qr.points, scanId: scan.rows[0].id,
+            ...(running.length ? { schemes: running.map((x) => x.id), addedToSchemes: countInSchemes } : {}) } },
         c,
       );
 
@@ -314,6 +332,8 @@ export async function redeemScan(dealer: DealerAccount, input: ScanInput, ip: st
         creditNoteNumber: cn,
         creditNoteMonth: e.month,
         creditNoteDate: e.day,
+        /** Running schemes this scan counts toward (empty when the dealer answered NO or none applied). */
+        schemes: countInSchemes ? running : [],
       };
     });
   } catch (err) {

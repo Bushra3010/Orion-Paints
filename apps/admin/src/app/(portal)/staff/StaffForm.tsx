@@ -4,7 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { useStaff } from '@/components/session';
 import { Alert, Button, Field, Input, Modal, Select, toast } from '@/components/ui';
 import { api } from '@/lib/api';
-import { MODULE_LABEL, type Meta, type Perms, type StaffMember } from './shared';
+import { DistrictPicker } from './DistrictPicker';
+import { MODULE_LABEL, SALESMAN_DEPARTMENT, type Meta, type Perms, type StaffMember } from './shared';
 
 export function StaffForm({ meta, member, onClose, onSaved }: {
   meta: Meta; member: StaffMember | null; onClose: () => void; onSaved: (created?: { name: string; email: string; password: string }) => void;
@@ -14,6 +15,8 @@ export function StaffForm({ meta, member, onClose, onSaved }: {
   const [f, setF] = useState({ name: start.name, email: start.email, department: start.department, roleName: start.roleName,
     region: start.region, approvalLimit: String(start.approvalLimit ?? 0) });
   const [perms, setPerms] = useState<Perms>(structuredClone(start.permissions ?? {}));
+  const [districts, setDistricts] = useState<string[]>(member?.districts ?? []);
+  const isSalesman = f.department === SALESMAN_DEPARTMENT;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +43,9 @@ export function StaffForm({ meta, member, onClose, onSaved }: {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const body = { name: f.name, department: f.department, roleName: f.roleName, region: f.region, approvalLimit: Number(f.approvalLimit), permissions: perms };
+    const body = { name: f.name, department: f.department, roleName: f.roleName, region: f.region, approvalLimit: Number(f.approvalLimit), permissions: perms,
+      // Only salesmen cover districts; moving someone out of Salesman releases theirs on the server.
+      ...(isSalesman ? { districts } : {}) };
     try {
       if (member) {
         await api(`/admin/staff/${member.id}`, { method: 'PATCH', body });
@@ -82,6 +87,8 @@ export function StaffForm({ meta, member, onClose, onSaved }: {
             <Input type="number" min={0} step="0.01" value={f.approvalLimit} onChange={(e) => setF((x) => ({ ...x, approvalLimit: e.target.value }))} className="font-mono" />
           </Field>
         </div>
+
+        {isSalesman && <DistrictPicker userId={member?.id ?? null} value={districts} onChange={setDistricts} />}
 
         <div>
           <div className="mb-1 flex items-center justify-between">

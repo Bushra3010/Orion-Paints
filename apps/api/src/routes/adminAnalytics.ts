@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { pool } from '../db.js';
-import { regionScope, requirePermission } from '../middleware/auth.js';
+import { regionScope, requirePermission, salesmanDealerSql, salesmanScope } from '../middleware/auth.js';
 import { REGIONS } from './adminDealers.js';
 
 /** Module 10: Market Intelligence & Analytics. Volumes are litres (L packs) and kilograms (Kg packs), never mixed. */
@@ -15,8 +15,9 @@ adminAnalyticsRouter.get('/', requirePermission('analytics', 'view'), async (req
   // Region-restricted staff always see their own region; others may filter.
   const region = regionScope(req.admin) ?? q.region ?? null;
   const start = `(date_trunc('month', NOW() AT TIME ZONE '${TZ}') - make_interval(months => $1::int - 1)) AT TIME ZONE '${TZ}'`;
-  const dRegion = `($2::text IS NULL OR d.region = $2::text)`;
-  const p = [q.months, region];
+  // Salesmen ($3) only count their own dealers.
+  const dRegion = `($2::text IS NULL OR d.region = $2::text) AND ${salesmanDealerSql('d.id', '$3')}`;
+  const p = [q.months, region, salesmanScope(req.admin)];
 
   const ORDERED = `
     SELECT o.dealer_id, o.created_at, i.product_id, i.quantity, i.quantity * i.unit_price AS value
@@ -27,7 +28,7 @@ adminAnalyticsRouter.get('/', requirePermission('analytics', 'view'), async (req
     FROM qr_scans s JOIN qr_codes qc ON qc.id = s.qr_code_id
     WHERE s.status = 'valid' AND s.scanned_at >= ${start}`;
   const vol = (alias: string, qty: string) =>
-    `COALESCE(SUM(CASE WHEN ${alias}.unit = 'L' THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS litres,
+    `COALESCE(SUM(CASE WHEN ${alias}.unit IN ('L', 'ML') THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS litres,
      COALESCE(SUM(CASE WHEN ${alias}.unit = 'Kg' THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS kg`;
 
   const [territory, trend, skus, gaps, topPainters, topDealers, batches, campaigns, totals] = await Promise.all([
@@ -119,15 +120,15 @@ adminAnalyticsRouter.get('/', requirePermission('analytics', 'view'), async (req
        FROM qr_batches b
        LEFT JOIN LATERAL (
          SELECT SUM(x.cash_paid) AS cash, SUM(x.points_earned) AS points,
-                SUM(CASE WHEN sp.unit = 'L' THEN sp.pack_volume_litres ELSE 0 END) AS litres
+                SUM(CASE WHEN sp.unit IN ('L', 'ML') THEN sp.pack_volume_litres ELSE 0 END) AS litres
          FROM qr_scans x JOIN qr_codes qc ON qc.id = x.qr_code_id JOIN products sp ON sp.id = qc.product_id
          JOIN dealers d ON d.id = x.dealer_id
-         WHERE qc.batch_id = b.id AND x.status = 'valid' AND ($1::text IS NULL OR d.region = $1::text)) s ON TRUE
+         WHERE qc.batch_id = b.id AND x.status = 'valid' AND ($1::text IS NULL OR d.region = $1::text) AND ${salesmanDealerSql('d.id', '$2')}) s ON TRUE
        GROUP BY 1 ORDER BY "cashPaid" DESC`,
-      [region],
+      [region, salesmanScope(req.admin)],
     ),
     pool.query(
-      `SELECT (SELECT COALESCE(SUM(CASE WHEN pr.unit = 'L' THEN pr.pack_volume_litres * x.quantity END), 0)
+      `SELECT (SELECT COALESCE(SUM(CASE WHEN pr.unit IN ('L', 'ML') THEN pr.pack_volume_litres * x.quantity END), 0)
                FROM (${ORDERED}) x JOIN dealers d ON d.id = x.dealer_id JOIN products pr ON pr.id = x.product_id WHERE ${dRegion}) AS "orderedLitres",
               (SELECT COALESCE(SUM(x.value), 0) FROM (${ORDERED}) x JOIN dealers d ON d.id = x.dealer_id WHERE ${dRegion}) AS turnover,
               (SELECT COUNT(*) FROM (${SCANNED}) x JOIN dealers d ON d.id = x.dealer_id WHERE ${dRegion})::int AS scans,

@@ -24,7 +24,7 @@ const productSchema = z.object({
   name: z.string().trim().min(2).max(180),
   category: z.enum(PRODUCT_CATEGORIES),
   packSize: z.string().trim().min(1).max(40),
-  unit: z.enum(['L', 'Kg']),
+  unit: z.enum(['L', 'Kg', 'ML']),
   packVolumeLitres: z.number().positive().max(999_999),
   mrp: money,
   dealerPrice: money,

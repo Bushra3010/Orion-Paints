@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, ConfirmDialog, CopyButton, Empty, Input, Mo
 import { api } from '@/lib/api';
 import { formatDateTime, formatINR } from '@/lib/format';
 import { StaffForm } from './StaffForm';
-import { MODULE_LABEL, type Meta, type StaffMember } from './shared';
+import { MODULE_LABEL, SALESMAN_DEPARTMENT, type Meta, type StaffMember } from './shared';
 
 export default function StaffPage() {
   const can = useCan();
@@ -62,12 +62,12 @@ export default function StaffPage() {
 
   return (
     <>
-      <PageHeader title="RBAC & Staff" subtitle="HQ staff accounts, departments, region restriction, INR approval limits and the permission matrix"
+      <PageHeader title="RBAC & Staff" subtitle="HQ staff accounts, departments, region restriction, salesman districts, INR approval limits and the permission matrix"
         actions={edit && <Button variant="primary" disabled={!meta} onClick={() => setEditing('new')}>+ Add staff member</Button>} />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       <Card>
         <div className="flex gap-2 p-3">
-          <Input placeholder="Name, email or department…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" aria-label="Search staff" />
+          <Input placeholder="Name, email, department or district…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" aria-label="Search staff" />
           {staff && <span className="ml-auto self-center text-xs text-slate-500">{staff.length} people</span>}
         </div>
         {!staff ? <Spinner /> : staff.length === 0 ? <Empty>No staff found.</Empty> : (
@@ -80,7 +80,15 @@ export default function StaffPage() {
                 {staff.map((s) => (
                   <tr key={s.id} className={s.status === 'disabled' ? 'opacity-60' : ''}>
                     <td className={`${td} min-w-48`}><div className="font-medium text-navy">{s.name}{s.id === me?.id && <span className="ml-1 text-xs text-slate-500">(you)</span>}</div><div className="text-xs text-slate-500">{s.email}</div></td>
-                    <td className={`${td} text-xs`}>{s.department}<div className="text-slate-500">{s.roleName}</div></td>
+                    <td className={`${td} text-xs`}>
+                      {s.department}<div className="text-slate-500">{s.roleName}</div>
+                      {s.department === SALESMAN_DEPARTMENT && (
+                        <div className="mt-1 max-w-64 text-[11px] text-slate-600">
+                          <span title={s.districts.join(', ')}>{s.districts.length ? s.districts.join(', ') : 'No districts yet'}</span>
+                          <div className="font-semibold text-navy">{s.dealerCount} dealer{s.dealerCount === 1 ? '' : 's'}</div>
+                        </div>
+                      )}
+                    </td>
                     <td className={`${td} text-xs`}>{s.region === 'All India' ? 'All India' : <Badge tone="info">{s.region}</Badge>}</td>
                     <td className={`${td} text-right font-mono`}>{s.approvalLimit ? formatINR(s.approvalLimit, true) : '—'}</td>
                     <td className={`${td} max-w-80 text-[11px] text-slate-600`}><div className="line-clamp-2" title={summary(s)}>{summary(s) || 'No access'}</div></td>

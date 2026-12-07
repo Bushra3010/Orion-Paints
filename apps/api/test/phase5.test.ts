@@ -62,7 +62,7 @@ describe('payments: modes and bill-wise settlement', () => {
     const ledger = await as(admin.token).get(`/api/v1/admin/dealers/${dealer.id}/ledger`);
     expect(ledger.body.entries.filter((e: { type: string }) => e.type === 'payment').map((e: { paymentMode: string }) => e.paymentMode).sort())
       .toEqual(['cd', 'cn', 'rebate']);
-    expect(ledger.body.paymentModes.map((m: { value: string }) => m.value)).toEqual(['cn', 'rebate', 'bank', 'cd']);
+    expect(ledger.body.paymentModes.map((m: { value: string }) => m.value)).toEqual(['cn', 'rebate', 'bank', 'cash', 'cd']);
   });
 
   it('without a bill, payments clear the oldest bills first and the excess stays on account', async () => {

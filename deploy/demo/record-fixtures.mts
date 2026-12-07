@@ -105,6 +105,62 @@ async function ensureBackorder(token: string, db: pg.Client) {
   console.log(`Back-order for the demo dealer: ${res.status}`);
 }
 
+/**
+ * Sample receipts (UPI / bank and cash, spread over the last two weeks) and two debit notes for the demo dealers,
+ * so the Daily Collection and DN screens have something to show. LOCAL seeded data only; runs once (skipped
+ * when the demo dealer already has a debit note).
+ */
+async function ensureCollections(token: string, db: pg.Client) {
+  const has = await db.query(`SELECT 1 FROM dealer_ledger_entries e JOIN dealers d ON d.id = e.dealer_id WHERE d.phone = $1 AND e.entry_type = 'debit_note'`, [DEMO_DEALER_PHONE]);
+  if (has.rows[0]) return;
+  const post = (u: string, body: unknown) => fetch(`${API}${u}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const dealers = (await db.query(`SELECT id, phone FROM dealers WHERE status = 'active' ORDER BY code LIMIT 8`)).rows;
+  const demo = (await db.query(`SELECT d.id, (SELECT id FROM factory_orders WHERE dealer_id = d.id AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1) AS bill
+                                FROM dealers d WHERE d.phone = $1`, [DEMO_DEALER_PHONE])).rows[0];
+  if (demo?.bill) await post(`/admin/dealers/${demo.id}/debit-notes`, { amount: 1450, particulars: '2 × 1 L Orion primer sent with this bill on call', orderId: demo.bill });
+  if (demo) await post(`/admin/dealers/${demo.id}/debit-notes`, { amount: 600, particulars: 'Urgent re-delivery freight' });
+  let n = 0;
+  for (let day = 13; day >= 0; day--) {
+    for (const [i, d] of dealers.entries()) {
+      if ((day + i) % 3 === 1) continue; // not every dealer pays every day
+      const cash = (day + i) % 2 === 0;
+      const amount = 2500 + ((day * 7 + i * 13) % 9) * 1250;
+      const r = await post(`/admin/dealers/${d.id}/payments`, cash ? { amount, mode: 'cash' } : { amount, mode: 'bank', reference: `UTR${String(410000 + day * 100 + i)}` });
+      if (r.ok && day > 0) {
+        await db.query(`UPDATE dealer_ledger_entries SET created_at = created_at - make_interval(days => $2) - make_interval(hours => $3)
+                        WHERE id = (SELECT id FROM dealer_ledger_entries WHERE dealer_id = $1 AND entry_type = 'payment' ORDER BY created_at DESC LIMIT 1)`, [d.id, day, i]);
+      }
+      n++;
+    }
+  }
+  console.log(`Demo receipts: ${n}`);
+}
+
+/**
+ * Two demo salesmen with district territories (their dealers map automatically) and one scheme limited to a few
+ * products, so the salesman and product-selection screens have something to show. LOCAL seeded data only; once.
+ */
+async function ensureSalesmenAndSchemeProducts(token: string, db: pg.Client) {
+  const post = (u: string, body: unknown) => fetch(`${API}${u}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const exists = await db.query(`SELECT 1 FROM internal_users WHERE department = 'Salesman' AND email LIKE 'demo-salesman-%'`);
+  if (!exists.rows[0]) {
+    const regions = (await db.query(`SELECT region, array_agg(DISTINCT district ORDER BY district) AS districts FROM dealers
+                                     WHERE district IS NOT NULL AND region IN ('North', 'South') GROUP BY region`)).rows;
+    const names: Record<string, string> = { North: 'Rakesh Verma (Salesman North)', South: 'Arun Kumar (Salesman South)' };
+    for (const r of regions) {
+      const res = await post('/admin/staff', {
+        name: names[r.region], email: `demo-salesman-${r.region.toLowerCase()}@orionpaints.local`, department: 'Salesman', roleName: 'Salesman',
+        region: r.region, approvalLimit: 0, districts: r.districts.slice(0, 7),
+        permissions: { dealers: { view: true }, orders: { view: true }, painters: { view: true }, creditNotes: { view: true }, kawach: { view: true } },
+      });
+      console.log(`Demo salesman ${r.region}: ${res.status}`);
+    }
+  }
+  await db.query(`INSERT INTO scheme_products (scheme_id, product_id)
+                  SELECT s.id, p.id FROM schemes s JOIN products p ON p.sku IN ('LUX20', 'LUX10', 'EXT20')
+                  WHERE s.title = 'Festive Smart TV Offer' ON CONFLICT DO NOTHING`);
+}
+
 async function recordAdmin(token: string): Promise<Store> {
   const s: Store = {};
   const get = (u: string, binary = false) => call(s, token, u, { binary });
@@ -117,6 +173,8 @@ async function recordAdmin(token: string): Promise<Store> {
   for (const kyc of ['pending', 'verified', 'rejected']) await get(`/admin/painters?${qs({ ...base, kyc })}`);
   for (const status of ['active', 'hold', 'archived']) await get(`/admin/painters?${qs({ ...base, status })}`);
   for (const kawach of ['active', 'in_progress', 'expired', 'none']) await get(`/admin/painters?${qs({ ...base, kawach })}`);
+  await get('/admin/schemes/products');
+  await get('/admin/staff/districts');
   for (const status of ['open', 'backorder', 'submitted', 'processing', 'dispatched', 'delivered', 'cancelled', 'all']) await get(`/admin/orders?${qs({ status, page: 1, pageSize: 50 })}`);
   for (const status of ['open', 'confirmed', 'processing', 'dispatched', 'delivered', 'cancelled', 'all']) await get(`/admin/reward-orders?${qs({ status, page: 1, pageSize: 50 })}`);
   for (const view of ['all', 'live', 'out_of_stock', 'hidden', 'archived']) await get(`/admin/life-store/products?${qs({ view })}`);
@@ -133,6 +191,8 @@ async function recordAdmin(token: string): Promise<Store> {
   }
   await get(`/admin/credit-notes?${qs({ month: 'all', status: 'all' })}`);
   for (const view of ['all', 'draft', 'active', 'upcoming', 'ended']) await get(`/admin/schemes?${qs({ view })}`);
+  const col = await get('/admin/collections');
+  for (const t of col?.trend ?? []) await get(`/admin/collections?${qs({ date: t.date })}`);
 
   // Details of every record shown in the lists.
   const list = (u: string, field: string) => ((s[key('GET', u)]?.json as any)?.[field] ?? []) as any[];
@@ -192,6 +252,8 @@ await db.connect();
 const admin = await adminLogin(db);
 try {
   await ensureBackorder(admin.token, db);
+  await ensureCollections(admin.token, db);
+  await ensureSalesmenAndSchemeProducts(admin.token, db);
   const adminStore = await recordAdmin(admin.token);
   const appStore = await recordApp(await otpLogin(DEMO_DEALER_PHONE), await otpLogin(DEMO_PAINTER_PHONE));
   for (const [app, store] of [['admin', adminStore], ['app', appStore]] as const) {

@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
-import { requirePermission } from '../middleware/auth.js';
+import { dealerScope, regionGuard, requirePermission } from '../middleware/auth.js';
 import { postLedger, releaseBillAllocations } from '../services/ledger.js';
 import { loadOrder, ORDER_SELECT } from '../services/orders.js';
 
 export const adminOrdersRouter = Router();
+// Salesmen only see and act on their own dealers' orders (404 otherwise).
+adminOrdersRouter.param('id', regionGuard(`SELECT d.salesman_id FROM factory_orders o JOIN dealers d ON d.id = o.dealer_id WHERE o.id = $1`));
 
 const FLOW = ['submitted', 'processing', 'dispatched', 'delivered'] as const;
 type Status = (typeof FLOW)[number] | 'cancelled' | 'backorder';
@@ -37,12 +39,17 @@ adminOrdersRouter.get('/', requirePermission('orders', 'view'), async (req, res)
     params.push(`%${q.search}%`);
     where.push(`(o.order_number ILIKE $${params.length} OR d.name ILIKE $${params.length} OR d.code ILIKE $${params.length} OR o.dispatch_docket ILIKE $${params.length})`);
   }
+  const mine = dealerScope(req.admin, 'o.dealer_id', params);
+  if (mine) where.push(mine);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const countParams: unknown[] = [];
+  const countScope = dealerScope(req.admin, 'o.dealer_id', countParams);
   const [list, total, counts] = await Promise.all([
     pool.query(`${ORDER_SELECT} ${w} ORDER BY o.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, q.pageSize, (q.page - 1) * q.pageSize]),
     pool.query(`SELECT COUNT(*)::int AS n FROM factory_orders o JOIN dealers d ON d.id = o.dealer_id ${w}`, params),
-    pool.query(`SELECT status, COUNT(*)::int AS n, COALESCE(SUM(grand_total), 0) AS value FROM factory_orders GROUP BY status`),
+    pool.query(`SELECT o.status, COUNT(*)::int AS n, COALESCE(SUM(o.grand_total), 0) AS value FROM factory_orders o
+                ${countScope ? `WHERE ${countScope}` : ''} GROUP BY o.status`, countParams),
   ]);
   res.json({ orders: list.rows, total: total.rows[0].n, page: q.page, pageSize: q.pageSize, statusCounts: counts.rows });
 });

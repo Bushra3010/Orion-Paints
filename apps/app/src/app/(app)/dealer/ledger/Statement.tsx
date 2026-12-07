@@ -10,9 +10,9 @@ import type { DealerBill, DealerLedgerEntry, DealerPaymentMode, DealerPendingOrd
 const rs = (v: number | null | undefined) =>
   v == null ? '—' : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 
-const MODE_LABEL: Record<DealerPaymentMode, string> = { cn: 'CN adjustment', rebate: 'Rebate', bank: 'UPI / bank transfer', cd: 'Cash discount (CD)' };
+const MODE_LABEL: Record<DealerPaymentMode, string> = { cn: 'CN adjustment', rebate: 'Rebate', bank: 'UPI / bank transfer', cash: 'Cash', cd: 'Cash discount (CD)' };
 const TYPE_LABEL: Record<DealerLedgerEntry['type'], string> = {
-  order: 'Bill', order_cancel: 'Bill cancelled', order_revision: 'Bill revised', payment: 'Payment', credit_note: 'Credit note', adjustment: 'Adjustment',
+  order: 'Bill', order_cancel: 'Bill cancelled', order_revision: 'Bill revised', payment: 'Payment', credit_note: 'Credit note', adjustment: 'Adjustment', debit_note: 'Debit note (DN)',
 };
 const ORDER_STATUS: Record<DealerPendingOrder['status'], { label: string; tone: 'warn' | 'info' | 'neutral' }> = {
   backorder: { label: 'Pending stock', tone: 'warn' },
@@ -172,7 +172,8 @@ function BillRow({ b }: { b: DealerBill }) {
     <li className={`px-4 py-3 ${late ? 'bg-rose-50/60' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-mono font-semibold text-navy">{b.orderNumber}</div>
+          <div className="font-mono font-semibold text-navy">{b.orderNumber}{b.kind === 'debit_note' && <span className="ml-1 font-sans"><Badge tone="info">Debit note</Badge></span>}</div>
+          {Number(b.debitNotes) > 0 && <div className="text-[11px] text-sky-700">Includes debit note {inr(Number(b.debitNotes))}</div>}
           <div className="text-xs text-slate-500">Billed {date(b.billDate)}</div>
         </div>
         <div className="shrink-0 text-right">

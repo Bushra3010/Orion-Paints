@@ -6,13 +6,12 @@ import { Badge, Button, Card, ErrorState, Field, Input, Sheet, Spinner, toast } 
 import { api, ApiError, useApi } from '@/lib/api';
 import { date, inr, num } from '@/lib/format';
 import { useT, useTx } from '@/lib/i18n';
-import type { KawachMember, KawachPolicy, KawachView } from '@/lib/types';
-
-const DEFAULT_LIMITS = { maxSpouses: 1, maxChildren: 4, maxChildAgeYears: 25 };
+import type { KawachPolicy, KawachView } from '@/lib/types';
 
 /**
- * PRD §4.3.4 Orion Suraksha Kawach, Group Health Insurance (GHI) family floater: digital protection card, status-driven screen, shortfall calculator,
- * enrol / renew with points (nominee + family members), policy PDF download and auto-renew.
+ * PRD §4.3.4 Orion Suraksha Kawach: cashless medical cover for the registered painter only (family not covered), up to ₹3,00,000 at the
+ * insurer's network (tie-up) hospitals. Digital protection card, status-driven screen, shortfall calculator, enrol / renew with points
+ * (nominee for claims), policy PDF download and auto-renew.
  */
 export default function KawachPage() {
   const t = useT();
@@ -43,7 +42,8 @@ export default function KawachPage() {
     <div className="space-y-4 p-4">
       <div>
         <h1 className="page-title">{t('kawach.title')}</h1>
-        <p className="text-sm text-slate-600">{t('kawach.tagline')}</p>
+        <p className="text-sm text-slate-600">{t('kawach.tagline', { amount: inr(k.settings.coverageAmount) })}</p>
+        <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">{t('kawach.coversOnly')}</p>
       </div>
 
       {showCard && k.policy && <ProtectionCard policy={k.policy} state={k.state} daysLeft={k.daysLeft} helpline={k.settings.helpline} name={me.painter.name} />}
@@ -79,6 +79,8 @@ export default function KawachPage() {
           <div className="relative mt-1 text-sm font-semibold text-white/70">{t('kawach.coverage')}</div>
           <div className="relative font-mono text-4xl font-black tracking-tight text-mango">{inr(k.settings.coverageAmount)}</div>
           <div className="relative mt-1 text-white/80">{t('kawach.cost', { cost: num(cost) })}</div>
+          <div className="relative mt-2 text-sm font-semibold text-white">{t('kawach.coversOnly')}</div>
+          <div className="relative mt-1 text-xs text-white/70">{t('kawach.cashless')}</div>
           <div className="relative mt-3"><Badge tone="warn">{t('kawach.state.not_enrolled')}</Badge></div>
         </section>
       )}
@@ -115,7 +117,6 @@ export default function KawachPage() {
       </Card>
 
       <ApplySheet open={applying} onClose={() => setApplying(false)} cost={cost} nominee={k.savedNominee}
-        members={k.savedMembers ?? []} limits={k.memberLimits ?? DEFAULT_LIMITS}
         onDone={(view) => { setApplying(false); setData(view); reloadMe(); toast(t('kawach.applied', { cost: num(cost) })); }} />
     </div>
   );
@@ -123,7 +124,6 @@ export default function KawachPage() {
 
 function ProtectionCard({ policy, state, daysLeft, helpline, name }: { policy: KawachPolicy; state: string; daysLeft: number | null; helpline: string; name: string }) {
   const t = useT();
-  const tr = useTx();
   const expired = state === 'expired';
   const tone = expired ? 'from-slate-600 to-slate-800' : state === 'warning' ? 'from-amber-600 to-amber-800' : 'from-emerald-600 to-teal-800';
   const label = state === 'active' ? t('kawach.state.active')
@@ -141,17 +141,17 @@ function ProtectionCard({ policy, state, daysLeft, helpline, name }: { policy: K
       <div className="mt-3 text-lg font-bold">{name}</div>
       <div className="mt-1 font-mono text-3xl font-extrabold">{inr(policy.coverageAmount)}</div>
       <div className="text-xs text-white/70">{t('kawach.coverage')}</div>
+      <div className="mt-2 inline-block rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold">{t('kawach.coversOnly')}</div>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div><dt className="text-[11px] text-white/70">{t('kawach.member')}</dt><dd className="font-mono font-semibold">{policy.cardMemberId}</dd></div>
         <div><dt className="text-[11px] text-white/70">{t('kawach.policy')}</dt><dd className="break-all font-mono font-semibold">{policy.policyNumber}</dd></div>
         <div><dt className="text-[11px] text-white/70">{t('kawach.start')}</dt><dd className="font-semibold">{date(policy.issuedDate)}</dd></div>
         <div><dt className="text-[11px] text-white/70">{t('kawach.renewal')}</dt><dd className="font-semibold">{date(policy.expiryDate)}</dd></div>
-        <div className="col-span-2"><dt className="text-[11px] text-white/70">{t('kawach.family')}</dt><dd className="font-semibold">
-          {[t('kawach.familySelf'), ...(policy.members ?? []).map((m) => `${m.name} (${tr(`kawach.relation.${m.relation}`, m.relation)})`)].join(' · ')}
-        </dd></div>
+        <div className="col-span-2"><dt className="text-[11px] text-white/70">{t('kawach.insured')}</dt><dd className="font-semibold">{t('kawach.insuredSelf', { name })}</dd></div>
         <div className="col-span-2"><dt className="text-[11px] text-white/70">{t('kawach.nominee')}</dt><dd className="font-semibold">{policy.nominee?.name} ({policy.nominee?.relation})</dd></div>
       </dl>
-      <div className="mt-3 border-t border-white/20 pt-2 text-xs text-white/80">{t('kawach.helpline')}: <b className="font-mono">{helpline}</b></div>
+      <div className="mt-3 border-t border-white/20 pt-2 text-xs text-white/80">{t('kawach.cashless')}</div>
+      <div className="mt-1 text-xs text-white/80">{t('kawach.helpline')}: <b className="font-mono">{helpline}</b></div>
     </section>
   );
 }
@@ -185,38 +185,21 @@ function Tracker({ app }: { app: KawachPolicy }) {
   );
 }
 
-type Limits = { maxSpouses: number; maxChildren: number; maxChildAgeYears: number };
-const RELATIONS = ['spouse', 'son', 'daughter'] as const;
-const todayLocal = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
-function ApplySheet({ open, onClose, cost, nominee, members, limits, onDone }: {
+function ApplySheet({ open, onClose, cost, nominee, onDone }: {
   open: boolean; onClose: () => void; cost: number; nominee: { name: string; relation: string; phone: string } | null;
-  members: KawachMember[]; limits: Limits; onDone: (v: KawachView) => void;
+  onDone: (v: KawachView) => void;
 }) {
   const t = useT();
   const [f, setF] = useState({ name: nominee?.name ?? '', relation: nominee?.relation ?? '', phone: nominee?.phone ?? '' });
-  const [family, setFamily] = useState<KawachMember[]>(members);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const spouses = family.filter((m) => m.relation === 'spouse').length;
-  const children = family.length - spouses;
-  const canAdd = spouses < limits.maxSpouses || children < limits.maxChildren;
-  const full = (r: KawachMember['relation'], self?: KawachMember) =>
-    r === 'spouse' ? spouses - (self?.relation === 'spouse' ? 1 : 0) >= limits.maxSpouses
-      : children - (self && self.relation !== 'spouse' ? 1 : 0) >= limits.maxChildren;
-  const setMember = (i: number, patch: Partial<KawachMember>) => setFamily((list) => list.map((m, j) => (j === i ? { ...m, ...patch } : m)));
-  const addMember = () => setFamily((list) => [...list, { name: '', relation: spouses < limits.maxSpouses ? 'spouse' : 'son', dob: '' }]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const body = { nominee: f, members: family.map((m) => ({ ...m, name: m.name.trim() })) };
+      const body = { nominee: f };
       const r = await api<{ kawach: KawachView }>('/painter/kawach/apply', { method: 'POST', body });
       onDone(r.kawach);
     } catch (err) {
@@ -235,41 +218,12 @@ function ApplySheet({ open, onClose, cost, nominee, members, limits, onDone }: {
       <form id="kawach-apply" onSubmit={submit} className="space-y-3">
         <p className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">
           <b>{t('kawach.plan')}</b><br />
-          {t('kawach.familyHint', { children: limits.maxChildren, age: limits.maxChildAgeYears })}
+          {t('kawach.applyNote')}<br />
+          {t('kawach.cashless')}
         </p>
 
-        <h3 className="font-bold text-navy">{t('kawach.familyTitle')}</h3>
-        {family.length === 0 && <p className="text-sm text-slate-500">{t('kawach.familyNone')}</p>}
-        {family.map((m, i) => (
-          <fieldset key={i} className="space-y-2 rounded-2xl border border-slate-200 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-700">{i + 1}.</span>
-              <button type="button" className="text-sm font-semibold text-bad" onClick={() => setFamily((list) => list.filter((_, j) => j !== i))}>
-                {t('kawach.familyRemove')}
-              </button>
-            </div>
-            <Field label={t('kawach.familyName')}>
-              <Input required minLength={2} maxLength={100} value={m.name} onChange={(e) => setMember(i, { name: e.target.value })} />
-            </Field>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label={t('kawach.familyRelation')}>
-                <select value={m.relation} onChange={(e) => setMember(i, { relation: e.target.value as KawachMember['relation'] })}
-                  className="min-h-12 w-full rounded-xl border-2 border-slate-300 bg-white px-3 text-base text-ink focus:border-amber-brand focus:outline-none">
-                  {RELATIONS.map((r) => (
-                    <option key={r} value={r} disabled={r !== m.relation && full(r, m)}>{t(`kawach.relation.${r}`)}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('kawach.familyDob')}>
-                <Input required type="date" max={todayLocal()} value={m.dob} onChange={(e) => setMember(i, { dob: e.target.value })} />
-              </Field>
-            </div>
-          </fieldset>
-        ))}
-        <Button type="button" variant="outline" block disabled={!canAdd} onClick={addMember}>{t('kawach.familyAdd')}</Button>
-        {!canAdd && <p className="text-xs text-slate-500">{t('kawach.familyLimit', { spouses: limits.maxSpouses, children: limits.maxChildren })}</p>}
-
         <h3 className="pt-2 font-bold text-navy">{t('kawach.nomineeTitle')}</h3>
+        <p className="text-xs text-slate-500">{t('kawach.nomineeHint')}</p>
         <Field label={t('kawach.nomineeName')}><Input required minLength={2} value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} /></Field>
         <Field label={t('kawach.nomineeRelation')}><Input required minLength={2} value={f.relation} onChange={(e) => setF((x) => ({ ...x, relation: e.target.value }))} /></Field>
         <Field label={t('kawach.nomineePhone')}><Input required type="tel" inputMode="numeric" value={f.phone} onChange={(e) => setF((x) => ({ ...x, phone: e.target.value }))} className="font-mono" /></Field>

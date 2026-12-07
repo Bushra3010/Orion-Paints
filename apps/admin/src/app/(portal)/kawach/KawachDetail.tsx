@@ -6,7 +6,7 @@ import { Alert, Badge, Button, buttonClass, Field, Input, Modal, Spinner, toast 
 import { api, apiUpload } from '@/lib/api';
 import { formatDate, formatDateTime, formatINR, formatNum } from '@/lib/format';
 import type { KawachPolicy } from '@/lib/types';
-import { KAWACH_LABEL, kawachTone, MEMBER_LABEL, ageOn } from './shared';
+import { KAWACH_COVERS, KAWACH_LABEL, KAWACH_MAX_COVER, KAWACH_MIN_COVER, KAWACH_PLAN, kawachTone } from './shared';
 
 export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const can = useCan();
@@ -80,8 +80,6 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
   ] : [];
   const edit = can('kawach', 'edit');
   const coverEditable = edit && k !== null && !['cancelled', 'expired'].includes(k.effectiveStatus);
-  const members = k?.members ?? [];
-  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <Modal open wide title={k ? `Suraksha Kawach · ${k.painterName}` : 'Suraksha Kawach'} onClose={onClose}>
@@ -119,7 +117,7 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
             <div><dt className="text-[11px] font-semibold uppercase text-slate-500">Nominee</dt><dd>{k.nominee?.name ?? '—'} ({k.nominee?.relation ?? '—'})<div className="font-mono text-xs text-slate-500">{k.nominee?.phone}</div></dd></div>
             <div>
               <dt className="flex items-center gap-2 text-[11px] font-semibold uppercase text-slate-500">
-                Cover · GHI family floater
+                Cashless cover · painter only
                 {coverEditable && mode === 'none' && <button type="button" className="normal-case text-orange-ink hover:underline" onClick={openCover}>Edit</button>}
               </dt>
               <dd>{formatINR(k.coverageAmount, true)}<div className="text-xs text-slate-500">{formatNum(k.annualPointsCost)} points paid</div></dd>
@@ -132,23 +130,10 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
             </>}
           </dl>
 
-          <div className="rounded-md border border-slate-200">
-            <div className="border-b border-slate-100 px-3 py-1.5 text-[11px] font-semibold uppercase text-slate-500">
-              Lives covered ({1 + members.length}) · painter + family
-            </div>
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-slate-100">
-                <tr><td className="px-3 py-1.5 font-medium">{k.painterName}</td><td className="px-3 py-1.5 text-slate-500">Self (painter)</td><td className="px-3 py-1.5" /></tr>
-                {members.map((m, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-1.5 font-medium">{m.name}</td>
-                    <td className="px-3 py-1.5 text-slate-500">{MEMBER_LABEL[m.relation] ?? m.relation}</td>
-                    <td className="px-3 py-1.5 text-right text-xs text-slate-500">{formatDate(m.dob)} · {ageOn(m.dob, today)} yrs</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {members.length === 0 && <div className="px-3 pb-2 text-xs text-slate-500">No spouse or children listed: the painter alone is covered.</div>}
+          <div className="rounded-md border border-slate-200 px-3 py-2 text-sm">
+            <div className="font-semibold text-navy">Insured: {k.painterName} (registered painter)</div>
+            <div className="text-xs font-medium text-slate-600">{KAWACH_COVERS}</div>
+            <div className="mt-0.5 text-xs text-slate-500">{KAWACH_PLAN} · up to {formatINR(KAWACH_MAX_COVER, true)}. The nominee is only for claim settlement, not covered.</div>
           </div>
 
           {k.hasDocument && (
@@ -190,8 +175,8 @@ export function KawachDetail({ id, onClose, onChanged }: { id: string; onClose: 
 
           {mode === 'cover' && (
             <form onSubmit={submitCover} className="flex flex-wrap items-end gap-2 rounded-md bg-slate-50 p-3">
-              <Field label="Cover for this policy (₹)" className="w-44" hint={`Plan-wide cover is set on the Kawach page; this changes ${k.painterName} only.`}>
-                <Input required autoFocus type="number" min={10000} max={100000000} step={1} value={cover.amount} onChange={(e) => setCover((x) => ({ ...x, amount: e.target.value }))} className="font-mono" />
+              <Field label={`Cover for this painter (₹, max ${formatINR(KAWACH_MAX_COVER, true)})`} className="w-52" hint={`Plan-wide cover is set on the Kawach page; this changes ${k.painterName} only.`}>
+                <Input required autoFocus type="number" min={KAWACH_MIN_COVER} max={KAWACH_MAX_COVER} step={1} value={cover.amount} onChange={(e) => setCover((x) => ({ ...x, amount: e.target.value }))} className="font-mono" />
               </Field>
               <Field label="Reason (kept in the audit log)" className="min-w-64 flex-1">
                 <Input required minLength={3} maxLength={500} value={cover.reason} onChange={(e) => setCover((x) => ({ ...x, reason: e.target.value }))} />

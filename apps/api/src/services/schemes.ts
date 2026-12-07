@@ -5,7 +5,8 @@ import { HttpError } from '../lib/errors.js';
 /**
  * Painter Schemes & Offers. HQ publishes a scheme → every eligible active dealer gets a pending approval →
  * painters mapped to a dealer who approved it see it in the app, opt in, and track progress: their valid
- * coupon scans inside the scheme window (Indian calendar dates, inclusive), summed as litres or points.
+ * coupon scans inside the scheme window (Indian calendar dates, inclusive), summed as litres or points. HQ may limit a
+ * scheme to chosen products; the dealer can also leave a single scan out of the painter's schemes at the counter.
  */
 export const REWARD_TYPES = ['trip', 'gift', 'tools', 'other'] as const;
 export const TARGET_METRICS = ['litres', 'points'] as const;
@@ -21,13 +22,35 @@ export const STATE_SQL = `CASE WHEN s.status = 'draft' THEN 'draft'
   WHEN s.status = 'closed' OR s.end_date < ${TODAY} THEN 'ended'
   WHEN s.start_date > ${TODAY} THEN 'upcoming' ELSE 'active' END`;
 
-/** Progress of one painter (an SQL expression for the painter id) toward scheme `s`: litres of L packs, or points. */
+/** Units whose pack_volume_litres is a liquid volume (ML packs are stored in litres too, e.g. 900 ML = 0.9). */
+export const LITRE_UNITS = `('L', 'ML')`;
+
+/**
+ * Whether a product (SQL expression for its id) counts toward scheme `s`: a scheme with no selected products counts
+ * every product, otherwise only the selected ones.
+ */
+export const productCountsSql = (productExpr: string) =>
+  `(NOT EXISTS (SELECT 1 FROM scheme_products spx WHERE spx.scheme_id = s.id)
+    OR EXISTS (SELECT 1 FROM scheme_products spx WHERE spx.scheme_id = s.id AND spx.product_id = ${productExpr}))`;
+
+/**
+ * Progress of one painter (an SQL expression for the painter id) toward scheme `s`: litres of L/ML packs, or points.
+ * Only valid scans inside the window, of the scheme's products, that the dealer did not exclude at the counter.
+ */
 export const progressSql = (painterExpr: string) => `(
   SELECT COALESCE(SUM(CASE WHEN s.target_metric = 'litres'
-                           THEN CASE WHEN pr.unit = 'L' THEN pr.pack_volume_litres ELSE 0 END
+                           THEN CASE WHEN pr.unit IN ${LITRE_UNITS} THEN pr.pack_volume_litres ELSE 0 END
                            ELSE sc.points_earned END), 0)::float
   FROM qr_scans sc JOIN qr_codes qc ON qc.id = sc.qr_code_id JOIN products pr ON pr.id = qc.product_id
-  WHERE sc.painter_id = ${painterExpr} AND sc.status = 'valid' AND sc.scanned_at >= ${WIN_START} AND sc.scanned_at < ${WIN_END})`;
+  WHERE sc.painter_id = ${painterExpr} AND sc.status = 'valid' AND sc.count_in_schemes
+    AND sc.scanned_at >= ${WIN_START} AND sc.scanned_at < ${WIN_END}
+    AND ${productCountsSql('qc.product_id')})`;
+
+/** Products a scheme counts (empty = all products), as a JSON array. */
+const PRODUCTS_SQL = `COALESCE((
+  SELECT json_agg(json_build_object('id', p.id, 'sku', p.sku, 'name', p.name, 'packSize', p.pack_size, 'unit', p.unit, 'category', p.category)
+                  ORDER BY p.name, p.pack_volume_litres, p.sku)
+  FROM scheme_products spp JOIN products p ON p.id = spp.product_id WHERE spp.scheme_id = s.id), '[]'::json)`;
 
 /** Banner files are written by the upload endpoint as public/schemes/<uuid>.<ext> and served at /schemes/images/<file>. */
 export const SCHEME_COLUMNS = `
@@ -36,7 +59,7 @@ export const SCHEME_COLUMNS = `
   s.target_metric AS "targetMetric", s.target_value AS "targetValue", s.eligible_regions AS "eligibleRegions",
   s.min_kyc_verified AS "minKycVerified", s.start_date AS "startDate", s.end_date AS "endDate",
   s.status, ${STATE_SQL} AS state, s.published_at AS "publishedAt", s.closed_at AS "closedAt",
-  s.created_at AS "createdAt", s.updated_at AS "updatedAt"`;
+  s.created_at AS "createdAt", s.updated_at AS "updatedAt", ${PRODUCTS_SQL} AS products`;
 
 export interface Progress { value: number; target: number; percent: number; achieved: boolean; remaining: number; unit: 'L' | 'Pts' }
 
@@ -78,7 +101,7 @@ export async function loadScheme(id: string, q: Queryable = pool) {
     [id],
   );
   if (!rows[0]) throw new HttpError(404, 'not_found', 'Scheme not found');
-  return rows[0] as Record<string, unknown> & { id: string; status: string; state: string; bannerKey: string | null; targetMetric: string; targetValue: number };
+  return rows[0] as Record<string, unknown> & { id: string; status: string; state: string; bannerKey: string | null; targetMetric: string; targetValue: number; products: SchemeProduct[] };
 }
 
 /** Drops the internal storage key before a scheme leaves the API. */
@@ -114,4 +137,27 @@ export function joinBlockers(scheme: { state: string; minKycVerified: boolean },
     blockers.push({ code: 'kyc_not_verified', message: 'Only KYC-verified painters can join this scheme. Please complete your KYC with your dealer.' });
   }
   return blockers;
+}
+
+export interface SchemeProduct { id: string; sku: string; name: string; packSize: string; unit: string; category: string }
+
+/**
+ * Running schemes a scan of `productId` by this painter at this dealer would count toward: active (in its window,
+ * not closed), joined by the painter, approved by the dealer, and counting this product. A litres scheme only counts
+ * volume packs (L/ML), so a Kg pack does not add to it. Drives the "add to the running scheme?" question.
+ */
+export async function runningSchemesForScan(
+  q: Queryable, p: { painterId: string; dealerId: string; productId: string },
+): Promise<{ id: string; title: string }[]> {
+  const { rows } = await q.query(
+    `SELECT s.id, s.title FROM schemes s
+     JOIN scheme_participants sp ON sp.scheme_id = s.id AND sp.painter_id = $1
+     JOIN scheme_dealer_approvals a ON a.scheme_id = s.id AND a.dealer_id = $2 AND a.status = 'approved'
+     WHERE ${STATE_SQL} = 'active'
+       AND ${productCountsSql('$3::uuid')}
+       AND (s.target_metric <> 'litres' OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = $3 AND pr.unit IN ${LITRE_UNITS}))
+     ORDER BY s.end_date, s.title`,
+    [p.painterId, p.dealerId, p.productId],
+  );
+  return rows;
 }

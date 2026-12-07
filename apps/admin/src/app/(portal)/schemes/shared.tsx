@@ -4,11 +4,15 @@ import { imageSrc } from '@/lib/types';
 export type RewardType = 'trip' | 'gift' | 'tools' | 'other';
 export type SchemeState = 'draft' | 'upcoming' | 'active' | 'ended';
 
+/** A product whose scans count toward a scheme. A scheme with none counts every product. */
+export interface SchemeProduct { id: string; sku: string; name: string; packSize: string; unit: string; category: string }
+
 export interface Scheme {
   id: string; title: string; description: string | null; rewardType: RewardType; rewardDescription: string; bannerUrl: string | null;
   targetMetric: 'litres' | 'points'; targetValue: number; eligibleRegions: string[] | null; minKycVerified: boolean;
   startDate: string; endDate: string; status: 'draft' | 'published' | 'closed'; state: SchemeState;
   publishedAt: string | null; closedAt: string | null; createdAt: string; updatedAt: string; createdByName?: string | null;
+  products?: SchemeProduct[];
 }
 
 export interface SchemeListItem extends Scheme {
@@ -41,6 +45,10 @@ export const DECISION_TONE: Record<string, Tone> = { approved: 'ok', pending: 'w
 
 export const targetLabel = (s: Pick<Scheme, 'targetMetric' | 'targetValue'>) =>
   `${new Intl.NumberFormat('en-IN').format(s.targetValue)} ${s.targetMetric === 'litres' ? 'L' : 'points'}`;
+
+export const productLabel = (p: Pick<SchemeProduct, 'name' | 'packSize'>) => `${p.name} ${p.packSize}`;
+/** "Counts: Orion Royale Luxury 20 L, …" — or every product when none was picked. */
+export const productsLabel = (ps: SchemeProduct[] | undefined) => (ps?.length ? ps.map(productLabel).join(', ') : 'All products');
 
 export const regionsLabel = (r: string[] | null) => (r && r.length ? r.join(', ') : 'All regions');
 

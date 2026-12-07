@@ -70,14 +70,13 @@ export const config = {
     renewWindowDays: 30,
     /** Reference pack for the app's "buckets needed" estimate (points of a 20 L loyalty pack). */
     referencePackLitres: 20,
-    /** GHI family floater: who can be added besides the painter. */
-    maxSpouses: 1,
-    maxChildren: 4,
-    /** Children are covered while younger than this (age on the application date). */
-    maxChildAgeYears: 25,
-    /** Bounds for the sum insured HQ can set (₹), plan-wide or on one policy. */
+    /**
+     * Bounds for the cashless cover HQ can set (₹), plan-wide or on one policy. Suraksha Kawach covers the
+     * registered painter only (no family) for up to ₹3,00,000 cashless at the insurer's network hospitals;
+     * the DB enforces the same ceiling (migration 013).
+     */
     minCoverage: 10_000,
-    maxCoverage: 100_000_000,
+    maxCoverage: 300_000,
   },
   /** Monthly litres milestones shown as the painter app's progress ring (bonus schemes are set by HQ). */
   painterMilestonesLitres: [100, 250, 500, 1000],

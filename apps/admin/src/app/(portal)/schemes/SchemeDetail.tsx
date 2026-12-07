@@ -5,7 +5,7 @@ import { useCan } from '@/components/session';
 import { Alert, Badge, buttonClass, Empty, Kpi, Modal, Spinner, Tabs, td, th } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDate, formatDateTime, formatNum } from '@/lib/format';
-import { DECISION_TONE, REWARD_ICON, REWARD_LABEL, regionsLabel, SchemeBanner, STATE_TONE, targetLabel, type SchemeDetailData } from './shared';
+import { DECISION_TONE, productsLabel, REWARD_ICON, REWARD_LABEL, regionsLabel, SchemeBanner, STATE_TONE, targetLabel, type SchemeDetailData } from './shared';
 
 export function SchemeDetail({ id, onClose, reloadKey }: { id: string; onClose: () => void; reloadKey: number }) {
   const can = useCan();
@@ -38,6 +38,12 @@ export function SchemeDetail({ id, onClose, reloadKey }: { id: string; onClose: 
             <div><dt className="text-xs text-slate-500">Target</dt><dd className="font-mono font-semibold">{targetLabel(s)}</dd></div>
             <div><dt className="text-xs text-slate-500">Window</dt><dd>{formatDate(s.startDate)} – {formatDate(s.endDate)}</dd></div>
             <div><dt className="text-xs text-slate-500">Eligible</dt><dd>{regionsLabel(s.eligibleRegions)}</dd></div>
+            <div className="col-span-2 sm:col-span-4">
+              <dt className="text-xs text-slate-500">Counts{s.products?.length ? ` (${s.products.length} product${s.products.length === 1 ? '' : 's'})` : ''}</dt>
+              <dd className={s.products?.length ? 'font-medium text-navy' : 'text-slate-600'}>
+                {s.products?.length ? productsLabel(s.products) : 'All products — every valid coupon scan counts'}
+              </dd>
+            </div>
           </dl>
           {s.description && <p className="whitespace-pre-line text-sm text-slate-600">{s.description}</p>}
 

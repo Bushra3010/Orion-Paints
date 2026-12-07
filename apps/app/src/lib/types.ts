@@ -24,13 +24,10 @@ export interface RewardOrder {
   items: { productId: string; name: string; category: string; imageUrl: string | null; quantity: number; pointsPrice: number; lineTotal: number }[];
 }
 
-/** A family member on the Kawach GHI family floater (the painter is always covered and not listed). */
-export interface KawachMember { name: string; relation: 'spouse' | 'son' | 'daughter'; dob: string }
-
+/** Suraksha Kawach: cashless medical cover for the registered painter only (no family members). */
 export interface KawachPolicy {
   id: string; status: string; cardMemberId: string | null; policyNumber: string | null; coverageAmount: number; annualPointsCost: number;
   autoRenew: boolean; nominee: { name?: string; relation?: string; phone?: string } | null; hasDocument: boolean;
-  members?: KawachMember[];
   requestDate: string; forwardedDate: string | null; issuedDate: string | null; expiryDate: string | null; cancelReason: string | null;
   renewalOf: string | null;
 }
@@ -49,9 +46,6 @@ export interface KawachView {
   canApply: boolean;
   blockers: { code: string; message: string }[];
   savedNominee: { name: string; relation: string; phone: string } | null;
-  /** Members of the latest policy, to pre-fill the family floater form. */
-  savedMembers?: KawachMember[];
-  memberLimits?: { maxSpouses: number; maxChildren: number; maxChildAgeYears: number };
 }
 
 export const CATEGORY_ICON: Record<string, string> = {
@@ -60,10 +54,10 @@ export const CATEGORY_ICON: Record<string, string> = {
 
 // ── Dealer account statement & coupon ledger ────────────────────────────────
 
-export interface DealerBill { id: string; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number }
+export interface DealerBill { id: string; kind?: 'order' | 'debit_note'; debitNotes?: number; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number }
 
-export type DealerLedgerType = 'order' | 'order_cancel' | 'order_revision' | 'payment' | 'credit_note' | 'adjustment';
-export type DealerPaymentMode = 'cn' | 'rebate' | 'bank' | 'cd';
+export type DealerLedgerType = 'order' | 'order_cancel' | 'order_revision' | 'payment' | 'credit_note' | 'adjustment' | 'debit_note';
+export type DealerPaymentMode = 'cn' | 'rebate' | 'bank' | 'cash' | 'cd';
 
 export interface DealerLedgerEntry {
   id: string; type: DealerLedgerType;

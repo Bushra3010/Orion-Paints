@@ -4,7 +4,7 @@ export interface Product {
   name: string;
   category: string;
   packSize: string;
-  unit: 'L' | 'Kg';
+  unit: 'L' | 'Kg' | 'ML';
   packVolumeLitres: number;
   mrp: number;
   dealerPrice: number;
@@ -41,10 +41,17 @@ export interface Batch {
 
 export const REGIONS = ['All India', 'North', 'South', 'East', 'West', 'Central'];
 
+/** An active salesman and the districts they cover (dealer form auto-fill, dealer filter). */
+export interface SalesmanOption { id: string; name: string; status: string; districts: string[] }
+/** Same normalisation as the API: districts match ignoring case and extra spaces. */
+export const districtKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
 export interface Dealer {
   id: string; code: string; name: string; contactPerson: string; phone: string; email: string | null;
   region: string; state: string; city: string; address: string | null; creditLimit: number; creditAvailable: number;
   status: 'active' | 'hold' | 'archived'; latitude: number | null; longitude: number | null; mappedPainters: number;
+  /** District decides the salesman (salesmanOverride = picked by hand on Add/Edit Dealer). */
+  district: string | null; salesmanId: string | null; salesmanName: string | null; salesmanOverride: boolean;
   consumption?: { litres: number; kg: number; turnover: number; packs: number };
   scanned?: { litres: number; kg: number; scans: number; cashPaid: number };
   productGapCount?: number;
@@ -100,13 +107,10 @@ export interface RewardOrder {
   items: { productId: string; name: string; category: string; imageUrl: string | null; quantity: number; pointsPrice: number; lineTotal: number }[];
 }
 
-/** A family member on the Kawach GHI family floater (the painter is always covered and not listed). */
-export interface KawachMember { name: string; relation: 'spouse' | 'son' | 'daughter'; dob: string }
-
+/** Suraksha Kawach: cashless medical cover for the registered painter only (no family members). */
 export interface KawachPolicy {
   id: string; status: string; effectiveStatus: string; cardMemberId: string | null; policyNumber: string | null; coverageAmount: number;
   annualPointsCost: number; autoRenew: boolean; nominee: { name?: string; relation?: string; phone?: string } | null;
-  members?: KawachMember[];
   documentName: string | null; documentSize: number | null; hasDocument: boolean; requestDate: string; forwardedDate: string | null;
   issuedDate: string | null; expiryDate: string | null; cancelledAt: string | null; cancelReason: string | null; renewalOf: string | null;
   forwardedBy: string | null; issuedBy: string | null; cancelledBy: string | null;

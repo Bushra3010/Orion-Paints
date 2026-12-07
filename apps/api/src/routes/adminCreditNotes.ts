@@ -6,7 +6,7 @@ import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { csvRow, money, toPaise } from '../lib/export.js';
 import { currentMonth, MONTH_RE, monthEnded, monthLabel } from '../lib/periods.js';
-import { regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
+import { dealerScope, regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
 import { autoPostCreditNotes, cnPeriodLabel, cnSettings } from '../services/creditNotes.js';
 import { postLedger } from '../services/ledger.js';
 import { tallyXml } from '../services/tally.js';
@@ -117,8 +117,8 @@ function periodLabel(p: Period): string {
 }
 const periodSlug = (p: Period) => (p.from || p.to ? `${p.from ?? 'start'}_to_${p.to ?? 'today'}` : p.month ?? 'all');
 
-// Region-restricted staff cannot open, act on or export another region's credit notes.
-adminCreditNotesRouter.param('id', regionGuard(`SELECT d.region FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = $1`));
+// Region-restricted staff and salesmen cannot open, act on or export credit notes of dealers outside their scope.
+adminCreditNotesRouter.param('id', regionGuard(`SELECT d.region, d.salesman_id FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = $1`));
 
 adminCreditNotesRouter.get('/months', requirePermission('creditNotes', 'view'), async (_req, res) => {
   const { rows } = await pool.query(`SELECT DISTINCT reconciliation_month AS m FROM dealer_credit_notes ORDER BY m DESC`);
@@ -165,6 +165,8 @@ adminCreditNotesRouter.get('/', requirePermission('creditNotes', 'view'), async 
     params.push(region);
     where.push(`d.region = $${params.length}`);
   }
+  const mine = dealerScope(req.admin, 'cn.dealer_id', params);
+  if (mine) where.push(mine);
   const { rows } = await pool.query(
     `${CN_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY cn.cn_date DESC, d.name LIMIT 2000`,
     params,
@@ -204,6 +206,8 @@ adminCreditNotesRouter.get('/export-sheet', requirePermission('creditNotes', 'ex
   const where = periodWhere(period, params);
   params.push(regionScope(req.admin));
   where.push(`($${params.length}::text IS NULL OR d.region = $${params.length}::text)`);
+  const mine = dealerScope(req.admin, 'cn.dealer_id', params);
+  if (mine) where.push(mine);
   const { rows } = await pool.query(`${CN_SELECT} WHERE ${where.join(' AND ')} ORDER BY cn.cn_date, d.name`, params);
   const month = periodSlug(period);
   const header = ['Party Ledger Name', 'Dealer Code', 'Region', 'City', 'CN Date', 'Reconciliation Month', 'CN Number', 'Total Scans', 'Valid Coupons',
@@ -247,6 +251,8 @@ adminCreditNotesRouter.post('/tally-export', requirePermission('creditNotes', 'e
     const where = periodWhere(period, params);
     params.push(regionScope(req.admin));
     where.push(`($${params.length}::text IS NULL OR d.region = $${params.length}::text)`);
+    const mine = dealerScope(req.admin, 'cn.dealer_id', params);
+    if (mine) where.push(mine);
     const { rows } = await c.query(
       `SELECT cn.id, cn.cn_number, cn.reconciliation_month, cn.cn_date::text AS date, cn.period_kind, cn.valid_scans, cn.approved_amount, d.name, d.code
        FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id
@@ -391,9 +397,11 @@ adminCreditNotesRouter.post('/bulk-actions', requirePermission('creditNotes', 'v
     ids: z.array(z.string().uuid()).min(1).max(500),
   }).parse(req.body);
   const region = regionScope(req.admin);
-  const allowed = region
-    ? new Set((await pool.query(`SELECT cn.id FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id WHERE cn.id = ANY($1::uuid[]) AND d.region = $2`,
-      [ids, region])).rows.map((r) => r.id))
+  const sp: unknown[] = [ids, region];
+  const mine = dealerScope(req.admin, 'cn.dealer_id', sp);
+  const allowed = region || mine
+    ? new Set((await pool.query(`SELECT cn.id FROM dealer_credit_notes cn JOIN dealers d ON d.id = cn.dealer_id
+        WHERE cn.id = ANY($1::uuid[]) AND ($2::text IS NULL OR d.region = $2::text) ${mine ? `AND ${mine}` : ''}`, sp)).rows.map((r) => r.id))
     : null;
   let done = 0;
   const failed: { id: string; reason: string }[] = [];

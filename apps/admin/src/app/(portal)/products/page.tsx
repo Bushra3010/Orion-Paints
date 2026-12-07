@@ -196,11 +196,19 @@ function ProductForm({ product, categories, onClose, onSaved }: { product: Produ
         </Field>
         <Field label="Product name" className="sm:col-span-2"><Input required value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={180} /></Field>
         <div className="grid grid-cols-3 gap-2">
-          <Field label="Pack size"><Input required value={f.packSize} onChange={(e) => set('packSize', e.target.value)} placeholder="20 L" /></Field>
+          <Field label="Pack size"><Input required value={f.packSize} onChange={(e) => set('packSize', e.target.value)} placeholder={f.unit === 'ML' ? '900 ML' : f.unit === 'Kg' ? '40 Kg' : '20 L'} /></Field>
           <Field label="Unit">
-            <Select value={f.unit} onChange={(e) => set('unit', e.target.value as 'L' | 'Kg')}><option>L</option><option>Kg</option></Select>
+            <Select value={f.unit} onChange={(e) => set('unit', e.target.value as 'L' | 'Kg' | 'ML')}><option>L</option><option>ML</option><option>Kg</option></Select>
           </Field>
-          <Field label="Volume"><Input {...num('packVolumeLitres')} min={0.01} /></Field>
+          {f.unit === 'ML' ? (
+            // Stored in litres (900 ML = 0.9 L) so litre totals, schemes and analytics stay consistent.
+            <Field label="Volume (ML)" hint={f.packVolumeLitres ? `= ${f.packVolumeLitres} L` : undefined}>
+              <Input type="number" min={1} step="any" required value={f.packVolumeLitres ? String(Math.round(f.packVolumeLitres * 1000 * 1000) / 1000) : ''}
+                onChange={(e) => set('packVolumeLitres', (e.target.value === '' ? 0 : Number(e.target.value) / 1000) as never)} />
+            </Field>
+          ) : (
+            <Field label={f.unit === 'Kg' ? 'Weight (Kg)' : 'Volume (L)'}><Input {...num('packVolumeLitres')} min={0.01} /></Field>
+          )}
         </div>
         <Field label="Shade swatch">
           <div className="flex gap-2">

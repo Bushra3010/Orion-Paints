@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
-import { regionScope, requirePermission } from '../middleware/auth.js';
+import { dealerScope, regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
 
 /** Module 12: Fraud & Risk Management Center. */
 export const adminFraudRouter = Router();
+// Salesmen only see alerts on their own dealers (404 otherwise); region staff are checked in the handlers.
+adminFraudRouter.param('id', regionGuard(`SELECT d.salesman_id FROM fraud_alerts f LEFT JOIN dealers d ON d.id = f.dealer_id WHERE f.id = $1`));
 
 export const ALERT_TYPES = ['duplicate_attempt', 'velocity_spike', 'geo_mismatch', 'blocked_batch', 'unauthorized_dealer'] as const;
 
@@ -46,8 +48,12 @@ adminFraudRouter.get('/', requirePermission('fraud', 'view'), async (req, res) =
   }
   const region = regionScope(req.admin);
   if (region) where.push(`d.region = ${add(region)}`);
+  const mine = dealerScope(req.admin, 'f.dealer_id', params);
+  if (mine) where.push(mine);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const regionOnly = region ? `WHERE d.region = $1` : '';
+  const sumParams: unknown[] = [];
+  const sumWhere = [region ? `d.region = $${sumParams.push(region)}` : '', dealerScope(req.admin, 'f.dealer_id', sumParams) ?? ''].filter(Boolean);
+  const regionOnly = sumWhere.length ? `WHERE ${sumWhere.join(' AND ')}` : '';
   const [list, total, summary] = await Promise.all([
     pool.query(`${SELECT} ${w} ORDER BY f.severity_num DESC, f.created_at DESC LIMIT ${add(q.pageSize)} OFFSET ${add((q.page - 1) * q.pageSize)}`, params),
     pool.query(`SELECT COUNT(*)::int AS n FROM fraud_alerts f LEFT JOIN dealers d ON d.id = f.dealer_id LEFT JOIN painters p ON p.id = f.painter_id ${w}`,
@@ -56,7 +62,7 @@ adminFraudRouter.get('/', requirePermission('fraud', 'view'), async (req, res) =
       `SELECT f.type, f.status, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE f.severity_num >= 80)::int AS high,
               MAX(f.created_at) AS latest
        FROM fraud_alerts f LEFT JOIN dealers d ON d.id = f.dealer_id ${regionOnly} GROUP BY f.type, f.status`,
-      region ? [region] : [],
+      sumParams,
     ),
   ]);
   res.json({ alerts: list.rows, total: total.rows[0].n, page: q.page, pageSize: q.pageSize, summary: summary.rows, types: ALERT_TYPES });

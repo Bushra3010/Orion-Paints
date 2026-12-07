@@ -123,6 +123,7 @@ export default function HomePage() {
               : k.state === 'pending_submission' || k.state === 'submitted_to_insurer' ? t('kawach.tracker.title')
               : t('home.kawachCta')}
           </div>
+          <div className="text-xs font-semibold text-slate-500">{t('kawach.coversOnly')}</div>
         </div>
         <Icon name="chevron" className="h-5 w-5 text-slate-400" />
       </Link>

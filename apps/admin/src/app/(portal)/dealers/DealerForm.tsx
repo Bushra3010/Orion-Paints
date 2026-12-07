@@ -1,20 +1,30 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useStaff } from '@/components/session';
 import { Alert, Button, Field, Input, Modal, Select, toast } from '@/components/ui';
 import { api } from '@/lib/api';
-import { DEALER_REGIONS, type Dealer } from '@/lib/types';
+import { DEALER_REGIONS, districtKey, type Dealer, type SalesmanOption } from '@/lib/types';
 
-export function DealerForm({ dealer, onClose, onSaved }: { dealer: Dealer | null; onClose: () => void; onSaved: () => void }) {
+export function DealerForm({ dealer, salesmen, onClose, onSaved }: {
+  dealer: Dealer | null; salesmen: SalesmanOption[]; onClose: () => void; onSaved: () => void;
+}) {
+  const me = useStaff();
+  // 'auto' follows the district; anything else is a hand-picked salesman ('' = nobody).
+  const [salesman, setSalesman] = useState(dealer?.salesmanOverride ? dealer.salesmanId ?? '' : 'auto');
   const [f, setF] = useState({
     code: dealer?.code ?? '', name: dealer?.name ?? '', contactPerson: dealer?.contactPerson ?? '', phone: dealer?.phone ?? '',
     email: dealer?.email ?? '', region: dealer?.region ?? 'North', state: dealer?.state ?? '', city: dealer?.city ?? '',
     address: dealer?.address ?? '', creditLimit: String(dealer?.creditLimit ?? 500000),
     latitude: dealer?.latitude != null ? String(dealer.latitude) : '', longitude: dealer?.longitude != null ? String(dealer.longitude) : '',
+    district: dealer?.district ?? '',
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const district = f.district.trim() || f.city.trim();
+  const districtSalesman = district ? salesmen.find((s) => s.districts.some((d) => districtKey(d) === districtKey(district))) : undefined;
+  const allDistricts = [...new Set(salesmen.flatMap((s) => s.districts))].sort();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -22,6 +32,9 @@ export function DealerForm({ dealer, onClose, onSaved }: { dealer: Dealer | null
     setError('');
     const body = {
       ...f,
+      district: district || undefined,
+      // Salesmen cannot reassign dealers; HQ chooses auto (by district) or a specific salesman.
+      ...(me?.is_salesman ? {} : { salesmanId: salesman === 'auto' ? 'auto' : salesman || null }),
       email: f.email || null,
       address: f.address || null,
       creditLimit: Number(f.creditLimit),
@@ -60,6 +73,24 @@ export function DealerForm({ dealer, onClose, onSaved }: { dealer: Dealer | null
         </Field>
         <Field label="State"><Input required value={f.state} onChange={set('state')} /></Field>
         <Field label="City"><Input required value={f.city} onChange={set('city')} /></Field>
+        <Field label="District" hint="Dealers are mapped to salesmen district-wise. Leave blank to use the city.">
+          <Input value={f.district} onChange={set('district')} placeholder={f.city || 'District'} list="dealer-districts" maxLength={80} />
+          <datalist id="dealer-districts">{allDistricts.map((d) => <option key={d} value={d} />)}</datalist>
+        </Field>
+        {!me?.is_salesman && (
+          <Field label="Salesman" hint={salesman === 'auto'
+            ? districtSalesman ? `Auto: ${districtSalesman.name} covers ${district}` : `No salesman covers ${district || 'this district'} yet`
+            : 'Picked by hand: stays even if the district changes'}>
+            <Select value={salesman} onChange={(e) => setSalesman(e.target.value)} aria-label="Salesman">
+              <option value="auto">Auto (by district){districtSalesman ? ` — ${districtSalesman.name}` : ''}</option>
+              {salesmen.filter((s) => s.status === 'active').map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {dealer?.salesmanOverride && dealer.salesmanId && !salesmen.some((s) => s.id === dealer.salesmanId && s.status === 'active') && (
+                <option value={dealer.salesmanId}>{dealer.salesmanName ?? 'Current salesman'} (inactive)</option>
+              )}
+              <option value="">No salesman</option>
+            </Select>
+          </Field>
+        )}
         <Field label="Shop address" className="sm:col-span-2"><Input value={f.address} onChange={set('address')} maxLength={500} /></Field>
         <Field label="Shop latitude" hint="Used for the 50 km geo-fraud check"><Input type="number" step="any" value={f.latitude} onChange={set('latitude')} /></Field>
         <Field label="Shop longitude"><Input type="number" step="any" value={f.longitude} onChange={set('longitude')} /></Field>

@@ -5,13 +5,15 @@ import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { readStored } from '../lib/storage.js';
-import { regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
+import { assertDealerAccess, dealerScope, regionGuard, regionScope, requirePermission } from '../middleware/auth.js';
 import { REGIONS } from './adminDealers.js';
 import { movePoints } from '../services/wallet.js';
 
 /** Module 9: Painters Directory. Painters are never hard-deleted (PRD §3.3). */
 export const adminPaintersRouter = Router();
-adminPaintersRouter.param('id', regionGuard(`SELECT region FROM painters WHERE id = $1`));
+// Region-restricted staff see their region; salesmen only painters mapped to their dealers (404 otherwise).
+adminPaintersRouter.param('id', regionGuard(
+  `SELECT p.region, d.salesman_id FROM painters p LEFT JOIN dealers d ON d.id = p.mapped_dealer_id WHERE p.id = $1`));
 
 const TZ = config.timezone;
 const MONTH_START = `(date_trunc('month', NOW() AT TIME ZONE '${TZ}') AT TIME ZONE '${TZ}')`;
@@ -61,7 +63,7 @@ const BASE = `
   LEFT JOIN dealers d ON d.id = p.mapped_dealer_id
   LEFT JOIN internal_users kv ON kv.id = p.kyc_verified_by
   LEFT JOIN LATERAL (
-    SELECT SUM(CASE WHEN pr.unit = 'L' THEN pr.pack_volume_litres ELSE 0 END) AS litres, COUNT(*) AS scans, SUM(s.cash_paid) AS cash,
+    SELECT SUM(CASE WHEN pr.unit IN ('L', 'ML') THEN pr.pack_volume_litres ELSE 0 END) AS litres, COUNT(*) AS scans, SUM(s.cash_paid) AS cash,
            MAX(s.scanned_at) AS last_scan
     FROM qr_scans s JOIN qr_codes qc ON qc.id = s.qr_code_id JOIN products pr ON pr.id = qc.product_id
     WHERE s.painter_id = p.id AND s.status = 'valid' AND s.scanned_at >= ${MONTH_START}) m ON TRUE
@@ -106,6 +108,8 @@ adminPaintersRouter.get('/', requirePermission('painters', 'view'), async (req, 
   const region = regionScope(req.admin) ?? q.region;
   if (region) where.push(`p.region = ${add(region)}`);
   if (q.dealerId) where.push(`p.mapped_dealer_id = ${add(q.dealerId)}`);
+  const mine = dealerScope(req.admin, 'p.mapped_dealer_id', params); // salesmen: painters of their dealers only
+  if (mine) where.push(mine);
   if (q.search) {
     const s = add(`%${q.search}%`);
     where.push(`(p.name ILIKE ${s} OR p.phone LIKE ${s} OR d.name ILIKE ${s})`);
@@ -115,6 +119,8 @@ adminPaintersRouter.get('/', requirePermission('painters', 'view'), async (req, 
   if (q.kawach === 'in_progress') where.push(`kw.status IN ('pending_submission', 'submitted_to_insurer')`);
   if (q.kawach === 'none') where.push(`kw.status IS NULL`);
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const sumParams: unknown[] = [];
+  const sumScope = dealerScope(req.admin, 'mapped_dealer_id', sumParams);
 
   const [list, total, summary] = await Promise.all([
     pool.query(`SELECT * FROM (${BASE} ${w}) x ORDER BY "monthlyLitres" DESC, name LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -127,7 +133,8 @@ adminPaintersRouter.get('/', requirePermission('painters', 'view'), async (req, 
               COUNT(*) FILTER (WHERE status <> 'archived' AND kyc_status = 'pending')::int AS "kycPending",
               COUNT(*) FILTER (WHERE status <> 'archived' AND kyc_status = 'rejected')::int AS "kycRejected",
               COALESCE(SUM(reward_points) FILTER (WHERE status <> 'archived'), 0)::bigint AS "pointsOutstanding"
-       FROM painters`,
+       FROM painters ${sumScope ? `WHERE ${sumScope}` : ''}`,
+      sumParams,
     ),
   ]);
   res.json({
@@ -141,8 +148,10 @@ adminPaintersRouter.get('/', requirePermission('painters', 'view'), async (req, 
 });
 
 /** Dealer picker for enrolment (so painter staff do not need dealer-module access). */
-adminPaintersRouter.get('/dealer-options', requirePermission('painters', 'view'), async (_req, res) => {
-  const { rows } = await pool.query(`SELECT id, name, code, city, region FROM dealers WHERE status = 'active' ORDER BY name`);
+adminPaintersRouter.get('/dealer-options', requirePermission('painters', 'view'), async (req, res) => {
+  const params: unknown[] = [];
+  const mine = dealerScope(req.admin, 'id', params);
+  const { rows } = await pool.query(`SELECT id, name, code, city, region FROM dealers WHERE status = 'active' ${mine ? `AND ${mine}` : ''} ORDER BY name`, params);
   res.json({ dealers: rows });
 });
 
@@ -172,6 +181,7 @@ adminPaintersRouter.get('/:id', requirePermission('painters', 'view'), async (re
 
 adminPaintersRouter.post('/', requirePermission('painters', 'edit'), async (req, res) => {
   const body = painterSchema.parse(req.body);
+  await assertDealerAccess(req.admin, body.mappedDealerId, 'mappedDealerId: Dealer not found');
   await assertPhoneFree(body.phone);
   const region = body.region ?? (await dealerRegion(body.mappedDealerId));
   if (body.region) await dealerRegion(body.mappedDealerId);
@@ -191,6 +201,7 @@ adminPaintersRouter.patch('/:id', requirePermission('painters', 'edit'), async (
   const body = painterSchema.partial().parse(req.body);
   if (body.phone) await assertPhoneFree(body.phone, id);
   if (body.mappedDealerId) {
+    await assertDealerAccess(req.admin, body.mappedDealerId, 'mappedDealerId: Dealer not found');
     const r = await dealerRegion(body.mappedDealerId);
     if (!body.region) body.region = r as (typeof REGIONS)[number];
   }

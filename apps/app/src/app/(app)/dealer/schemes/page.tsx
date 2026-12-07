@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { REWARD_ICON, SchemeBanner, targetText, type DealerScheme } from '@/components/schemes';
+import { countsText, REWARD_ICON, SchemeBanner, targetText, type DealerScheme } from '@/components/schemes';
 import { Badge, Button, Card, ErrorState, Sheet, Spinner, toast } from '@/components/ui';
 import { api, ApiError, useApi } from '@/lib/api';
 import { date, dateTime, num } from '@/lib/format';
@@ -92,6 +92,7 @@ export default function DealerSchemesPage() {
                       <div className="text-xs text-slate-500">
                         {targetText(s)} · {date(s.startDate)} – {date(s.endDate)}{ended ? ' · ended' : ''}
                       </div>
+                      {countsText(s) && <div className="text-xs text-slate-500">Counts: {countsText(s)}</div>}
                       <div className="text-xs text-slate-600">
                         {s.decision === 'approved' && <><b>{num(s.paintersJoined)}</b> of your painters joined · </>}
                         {s.decidedAt ? `decided ${dateTime(s.decidedAt)}` : 'no decision made'}
@@ -146,6 +147,7 @@ function SchemeFacts({ s }: { s: DealerScheme }) {
       <div className="col-span-2 rounded-xl bg-mango/15 px-3 py-2"><dt className="text-[11px] font-semibold text-slate-500">Painters win</dt><dd className="font-bold text-navy">{s.rewardDescription}</dd></div>
       <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11px] font-semibold text-slate-500">Target per painter</dt><dd className="font-mono font-bold text-navy">{targetText(s)}</dd></div>
       <div className="rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11px] font-semibold text-slate-500">Dates</dt><dd className="font-semibold text-navy">{date(s.startDate)} – {date(s.endDate)}</dd></div>
+      <div className="col-span-2 rounded-xl bg-slate-50 px-3 py-2"><dt className="text-[11px] font-semibold text-slate-500">Counts</dt><dd className="font-semibold text-navy">{countsText(s) ?? 'All Orion products'}</dd></div>
       {s.minKycVerified && <div className="col-span-2"><Badge tone="warn">KYC-verified painters only</Badge></div>}
     </dl>
   );

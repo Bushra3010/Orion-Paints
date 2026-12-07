@@ -5,10 +5,15 @@ import { imageSrc } from '@/lib/api';
 export type RewardType = 'trip' | 'gift' | 'tools' | 'other';
 export type SchemeState = 'upcoming' | 'active' | 'ended';
 
+/** A product whose scans count toward a scheme; a scheme with none counts every product. */
+export interface SchemeProduct { id: string; sku: string; name: string; packSize: string; unit: string; category: string }
+
 export interface SchemeBase {
   id: string; title: string; description: string | null; rewardType: RewardType; rewardDescription: string; bannerUrl: string | null;
   targetMetric: 'litres' | 'points'; targetValue: number; eligibleRegions: string[] | null; minKycVerified: boolean;
   startDate: string; endDate: string; status: 'published' | 'closed'; state: SchemeState; publishedAt: string | null; closedAt: string | null;
+  /** Empty or missing = all products count. */
+  products?: SchemeProduct[];
 }
 
 export interface Progress { value: number; target: number; percent: number; achieved: boolean; remaining: number; unit: 'L' | 'Pts' }
@@ -54,6 +59,10 @@ export function ProgressBar({ percent, achieved }: { percent: number; achieved: 
     </div>
   );
 }
+
+/** "Orion Royale Luxury 20 L, Orion Classic 10 L", or null when every product counts. */
+export const countsText = (s: Pick<SchemeBase, 'products'>) =>
+  s.products?.length ? s.products.map((p) => `${p.name} ${p.packSize}`).join(', ') : null;
 
 export const targetText = (s: Pick<SchemeBase, 'targetMetric' | 'targetValue'>) =>
   `${new Intl.NumberFormat('en-IN').format(s.targetValue)} ${s.targetMetric === 'litres' ? 'L' : 'points'}`;

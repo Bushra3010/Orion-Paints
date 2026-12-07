@@ -11,6 +11,7 @@ import { adminAuditRouter, adminSystemRouter } from './routes/adminAudit.js';
 import { adminCreditNotesRouter } from './routes/adminCreditNotes.js';
 import { adminFraudRouter } from './routes/adminFraud.js';
 import { adminStaffRouter, changeOwnPassword } from './routes/adminStaff.js';
+import { adminCollectionsRouter } from './routes/adminCollections.js';
 import { adminDealersRouter } from './routes/adminDealers.js';
 import { adminKawachRouter } from './routes/adminKawach.js';
 import { adminLifeStoreRouter, adminRewardOrdersRouter } from './routes/adminLifeStore.js';
@@ -73,6 +74,7 @@ export function createApp(opts: AppOptions = {}) {
   admin.use('/qr-batches', adminQrBatchesRouter);
   admin.use('/qr-codes', adminQrCodesRouter);
   admin.use('/dealers', adminDealersRouter);
+  admin.use('/collections', adminCollectionsRouter);
   admin.use('/orders', adminOrdersRouter);
   admin.use('/credit-notes', adminCreditNotesRouter);
   admin.use('/painters', adminPaintersRouter);

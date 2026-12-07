@@ -4,6 +4,8 @@ import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
 import { pool } from '../db.js';
 import { fullPermissions } from '../middleware/auth.js';
+import { ROLE_TEMPLATES } from '../routes/adminStaff.js';
+import { remapDealers } from '../services/salesmen.js';
 
 if (config.isProd && !process.env.SEED_ALLOW_PRODUCTION) {
   throw new Error('Refusing to seed demo data in production');
@@ -57,16 +59,38 @@ for (const p of products) {
 }
 
 const dealers = [
-  ['DLR-JPR-001', 'Shree Balaji Paints & Hardware', 'Ramesh Agarwal', '9000000001', 'North', 'Rajasthan', 'Jaipur', 26.9124, 75.7873],
-  ['DLR-PUN-001', 'Sai Colour World', 'Sunil Patil', '9000000002', 'West', 'Maharashtra', 'Pune', 18.5204, 73.8567],
+  ['DLR-JPR-001', 'Shree Balaji Paints & Hardware', 'Ramesh Agarwal', '9000000001', 'North', 'Rajasthan', 'Jaipur', 26.9124, 75.7873, 'Jaipur'],
+  ['DLR-PUN-001', 'Sai Colour World', 'Sunil Patil', '9000000002', 'West', 'Maharashtra', 'Pune', 18.5204, 73.8567, 'Pune'],
 ];
 for (const d of dealers) {
   await pool.query(
-    `INSERT INTO dealers (code, name, contact_person, phone, region, state, city, latitude, longitude)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (code) DO NOTHING`,
+    `INSERT INTO dealers (code, name, contact_person, phone, region, state, city, latitude, longitude, district)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (code) DO UPDATE SET district = COALESCE(dealers.district, EXCLUDED.district)`,
     d,
   );
 }
+
+// Demo field salesman covering a few Rajasthan districts: every dealer there (e.g. DLR-JPR-001) maps to them.
+const salesmanEmail = (process.env.SEED_SALESMAN_EMAIL ?? 'salesman@orionpaints.local').toLowerCase();
+if (!(await pool.query(`SELECT 1 FROM internal_users WHERE email = $1`, [salesmanEmail])).rows[0]) {
+  const generated = !process.env.SEED_SALESMAN_PASSWORD;
+  const password = process.env.SEED_SALESMAN_PASSWORD || randomBytes(12).toString('base64url');
+  const t = ROLE_TEMPLATES.Salesman;
+  const { rows } = await pool.query(
+    `INSERT INTO internal_users (name, email, password_hash, department, role_name, approval_limit, permissions, mfa_enabled)
+     VALUES ('Demo Salesman', $1, $2, 'Salesman', $3, 0, $4, FALSE) RETURNING id`,
+    [salesmanEmail, await bcrypt.hash(password, 12), t.roleName, JSON.stringify(t.permissions)],
+  );
+  for (const district of ['Jaipur', 'Ajmer', 'Tonk', 'Sikar']) {
+    await pool.query(
+      `INSERT INTO salesman_districts (district_key, district, user_id) VALUES (lower($1), $1, $2) ON CONFLICT (district_key) DO NOTHING`,
+      [district, rows[0].id],
+    );
+  }
+  console.log(`Demo salesman created: ${salesmanEmail} (districts Jaipur, Ajmer, Tonk, Sikar)`);
+  if (generated) console.log(`Generated password (shown once): ${password}`);
+}
+await remapDealers(pool);
 
 const painters = [
   ['Mohan Lal Saini', '9000000011', 'verified', 'DLR-JPR-001', 'North', 'Jaipur'],
@@ -81,5 +105,5 @@ for (const [name, phone, kyc, dealerCode, region, city] of painters) {
   );
 }
 
-console.log('Seed complete: 7 products, 2 dealers (phones 9000000001-2), 3 painters (phones 9000000011-13).');
+console.log('Seed complete: 7 products, 2 dealers (phones 9000000001-2), 3 painters (phones 9000000011-13), 1 demo salesman.');
 await pool.end();

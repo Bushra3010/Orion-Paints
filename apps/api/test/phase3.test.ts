@@ -10,7 +10,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 beforeAll(async () => {
   admin = await createAdmin();
   // Tests below assume the default premium and cover; tests in this file change them and restore them.
-  await pool.query(`UPDATE kawach_settings SET annual_points_cost = 500, coverage_amount = 500000 WHERE id = 1`);
+  await pool.query(`UPDATE kawach_settings SET annual_points_cost = 500, coverage_amount = 300000 WHERE id = 1`);
 });
 afterAll(() => pool.end());
 
@@ -243,7 +243,7 @@ describe('Orion Suraksha Kawach', () => {
     expect(issued.body.policy.issuedDate).toBe(todayIst());
 
     const view = await as(p.token).get('/api/v1/painter/kawach');
-    expect(view.body).toMatchObject({ state: 'active', policy: { id, policyNumber: 'OSK/2026/000123', coverageAmount: 500000 } });
+    expect(view.body).toMatchObject({ state: 'active', policy: { id, policyNumber: 'OSK/2026/000123', coverageAmount: 300000 } });
     expect(view.body.blockers.map((b: { code: string }) => b.code)).toContain('already_covered');
 
     const pdf = await as(p.token).get(`/api/v1/painter/kawach/${id}/document`).buffer(true);
@@ -328,182 +328,143 @@ describe('Orion Suraksha Kawach', () => {
   });
 });
 
-/** YYYY-MM-DD `years` before today (IST), shifted by `days`. */
-function yearsAgo(years: number, days = 0) {
-  const d = new Date(`${todayIst()}T00:00:00Z`);
-  d.setUTCFullYear(d.getUTCFullYear() - years);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 const auditOf = async (action: string, entityId: string | null) =>
   (await pool.query(
     `SELECT metadata FROM audit_logs WHERE action = $1 AND entity_id IS NOT DISTINCT FROM $2 ORDER BY id DESC LIMIT 1`,
     [action, entityId],
   )).rows[0]?.metadata;
 
-describe('Orion Suraksha Kawach · GHI family floater and cover edits', () => {
+describe('Orion Suraksha Kawach · painter-only cashless cover (max ₹3,00,000) and cover edits', () => {
   const nominee = { name: 'Sunita Devi', relation: 'Wife', phone: '9812345678' };
-  const family = [
-    { name: 'Sunita Devi', relation: 'spouse', dob: '1990-04-12' },
-    { name: 'Raju Kumar', relation: 'son', dob: yearsAgo(10) },
-    { name: 'Pinky Kumari', relation: 'daughter', dob: yearsAgo(6, 40) },
-  ];
-  const apply = (token: string, members?: object[]) =>
-    as(token).post('/api/v1/painter/kawach/apply', members === undefined ? { nominee } : { nominee, members });
+  const apply = (token: string, extra: object = {}) => as(token).post('/api/v1/painter/kawach/apply', { nominee, ...extra });
   const issue = (id: string) =>
     api().post(`/api/v1/admin/kawach/${id}/issue`).set(bearer(admin.token))
       .field('cardMemberId', `OSK-${id.slice(0, 8)}`).field('policyNumber', `POL/${id.slice(0, 8)}`)
       .attach('policyPdf', PDF, { filename: 'policy.pdf', contentType: 'application/pdf' });
 
-  it('plan-wide cover is editable next to the premium, applies to new applications only, and is audited', async () => {
+  it('plan-wide cover is editable next to the premium up to ₹3,00,000, applies to new applications only, and is audited', async () => {
     const before = await painterWithPoints(1000);
     const a = (await apply(before.token)).body.policy;
-    expect(a.coverageAmount).toBe(500000);
+    expect(a.coverageAmount).toBe(300000);
 
     const viewer = await createAdmin({ kawach: { view: true } });
-    expect((await as(viewer.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 750000 })).status).toBe(403);
+    expect((await as(viewer.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 250000 })).status).toBe(403);
     expect((await as(admin.token).patch('/api/v1/admin/kawach/settings', {})).status).toBe(400);
-    expect((await as(admin.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 0 })).status).toBe(400);
-    expect((await as(admin.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 750000.5 })).status).toBe(400);
+    for (const bad of [0, 250000.5, 300001, 500000, 750000]) {
+      const r = await as(admin.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: bad });
+      expect(r.status, String(bad)).toBe(400);
+      expect(r.body.error.code, String(bad)).toBe('validation_error');
+    }
+    expect((await as(admin.token).get('/api/v1/admin/kawach/settings')).body.settings.coverageAmount).toBe(300000);
 
-    const r = await as(admin.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 750000 });
+    const r = await as(admin.token).patch('/api/v1/admin/kawach/settings', { coverageAmount: 250000 });
     try {
       expect(r.status).toBe(200);
-      expect(r.body.settings).toMatchObject({ coverageAmount: 750000, annualPointsCost: 500 }); // premium untouched
-      expect(await auditOf('kawach.settings', null)).toMatchObject({ from: 500, to: 500, coverageFrom: 500000, coverageTo: 750000 });
+      expect(r.body.settings).toMatchObject({ coverageAmount: 250000, annualPointsCost: 500 }); // premium untouched
+      expect(await auditOf('kawach.settings', null)).toMatchObject({ from: 500, to: 500, coverageFrom: 300000, coverageTo: 250000 });
 
-      // Both together, like the admin dialog sends them.
-      const both = await as(admin.token).patch('/api/v1/admin/kawach/settings', { annualPointsCost: 600, coverageAmount: 800000 });
-      expect(both.body.settings).toMatchObject({ coverageAmount: 800000, annualPointsCost: 600 });
+      // Both together, like the admin dialog sends them; exactly ₹3,00,000 is allowed.
+      const both = await as(admin.token).patch('/api/v1/admin/kawach/settings', { annualPointsCost: 600, coverageAmount: 200000 });
+      expect(both.body.settings).toMatchObject({ coverageAmount: 200000, annualPointsCost: 600 });
 
       const after = await painterWithPoints(1000);
       const b = (await apply(after.token)).body.policy;
-      expect(b).toMatchObject({ coverageAmount: 800000, annualPointsCost: 600 });
-      expect((await as(admin.token).get(`/api/v1/admin/kawach/${a.id}`)).body.policy.coverageAmount).toBe(500000); // existing one keeps its cover
-      expect((await as(after.token).get('/api/v1/painter/kawach')).body.application.coverageAmount).toBe(800000);
+      expect(b).toMatchObject({ coverageAmount: 200000, annualPointsCost: 600 });
+      expect((await as(admin.token).get(`/api/v1/admin/kawach/${a.id}`)).body.policy.coverageAmount).toBe(300000); // existing one keeps its cover
+      expect((await as(after.token).get('/api/v1/painter/kawach')).body.application.coverageAmount).toBe(200000);
     } finally {
-      await as(admin.token).patch('/api/v1/admin/kawach/settings', { annualPointsCost: 500, coverageAmount: 500000 });
+      const back = await as(admin.token).patch('/api/v1/admin/kawach/settings', { annualPointsCost: 500, coverageAmount: 300000 });
+      expect(back.status).toBe(200);
     }
   });
 
-  it('HQ edits the cover of one policy with a reason; audited, shown in the insurer packet and the painter app', async () => {
+  it('the database refuses a cover above ₹3,00,000 too (migration 013)', async () => {
+    await expect(pool.query(`UPDATE kawach_settings SET coverage_amount = 300001 WHERE id = 1`)).rejects.toThrow(/kawach_settings_cover_max/);
+    const p = await painterWithPoints(600);
+    const k = (await apply(p.token)).body.policy;
+    await expect(pool.query(`UPDATE kawach_policies SET coverage_amount = 500000 WHERE id = $1`, [k.id])).rejects.toThrow(/kawach_policy_cover_max/);
+    const { rows } = await pool.query(`SELECT column_default FROM information_schema.columns
+      WHERE table_name IN ('kawach_settings', 'kawach_policies') AND column_name = 'coverage_amount'`);
+    expect(rows.map((r) => r.column_default)).toEqual(['300000', '300000']);
+  });
+
+  it('HQ edits the cover of one policy (up to ₹3,00,000) with a reason; audited, shown in the insurer packet and the painter app', async () => {
     const p = await painterWithPoints(1000);
     const k = (await apply(p.token)).body.policy;
     const url = `/api/v1/admin/kawach/${k.id}/coverage`;
 
     const viewer = await createAdmin({ kawach: { view: true } });
-    expect((await as(viewer.token).patch(url, { coverageAmount: 300000, reason: 'Insurer revised sum insured' })).status).toBe(403);
-    expect((await as(admin.token).patch(url, { coverageAmount: 300000 })).status).toBe(400); // reason required
-    expect((await as(admin.token).patch(url, { coverageAmount: 300000, reason: 'x' })).status).toBe(400);
+    expect((await as(viewer.token).patch(url, { coverageAmount: 250000, reason: 'Insurer revised sum insured' })).status).toBe(403);
+    expect((await as(admin.token).patch(url, { coverageAmount: 250000 })).status).toBe(400); // reason required
+    expect((await as(admin.token).patch(url, { coverageAmount: 250000, reason: 'x' })).status).toBe(400);
     expect((await as(admin.token).patch(url, { coverageAmount: -5, reason: 'Insurer revised sum insured' })).status).toBe(400);
-    expect((await as(admin.token).patch(url, { coverageAmount: 500000, reason: 'Same amount' })).status).toBe(400);
+    expect((await as(admin.token).patch(url, { coverageAmount: 300000, reason: 'Same amount' })).status).toBe(400);
+    const over = await as(admin.token).patch(url, { coverageAmount: 300001, reason: 'Above the cap' });
+    expect(over.status).toBe(400);
+    expect(JSON.stringify(over.body)).toContain('cannot exceed');
+    expect((await as(admin.token).patch(url, { coverageAmount: 500000, reason: 'Above the cap' })).status).toBe(400);
 
-    const r = await as(admin.token).patch(url, { coverageAmount: 300000, reason: 'Insurer revised sum insured' });
+    const r = await as(admin.token).patch(url, { coverageAmount: 250000, reason: 'Insurer revised sum insured' });
     expect(r.status).toBe(200);
-    expect(r.body.policy).toMatchObject({ id: k.id, coverageAmount: 300000, status: 'pending_submission' });
-    expect(await auditOf('kawach.coverage', k.id)).toEqual({ from: 500000, to: 300000, reason: 'Insurer revised sum insured' });
+    expect(r.body.policy).toMatchObject({ id: k.id, coverageAmount: 250000, status: 'pending_submission' });
+    expect(await auditOf('kawach.coverage', k.id)).toEqual({ from: 300000, to: 250000, reason: 'Insurer revised sum insured' });
     // Plan-wide cover is unchanged.
-    expect((await as(admin.token).get('/api/v1/admin/kawach/settings')).body.settings.coverageAmount).toBe(500000);
+    expect((await as(admin.token).get('/api/v1/admin/kawach/settings')).body.settings.coverageAmount).toBe(300000);
 
     await as(admin.token).post(`/api/v1/admin/kawach/${k.id}/forward`);
     const packet = await as(admin.token).get('/api/v1/admin/kawach/insurer-packet');
     const row = packet.text.split('\r\n').find((l) => l.includes(k.id));
-    expect(row).toContain('300000.00');
+    expect(row).toContain('250000.00');
 
     await issue(k.id);
-    // Still editable while active.
-    expect((await as(admin.token).patch(url, { coverageAmount: 400000, reason: 'Top-up agreed with insurer' })).body.policy.coverageAmount).toBe(400000);
-    expect((await as(p.token).get('/api/v1/painter/kawach')).body.policy).toMatchObject({ id: k.id, coverageAmount: 400000 });
+    // Still editable while active, back up to the cap.
+    expect((await as(admin.token).patch(url, { coverageAmount: 300000, reason: 'Top-up agreed with insurer' })).body.policy.coverageAmount).toBe(300000);
+    expect((await as(p.token).get('/api/v1/painter/kawach')).body.policy).toMatchObject({ id: k.id, coverageAmount: 300000 });
 
     // Not once the cover has ended …
     await pool.query(`UPDATE kawach_policies SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date - 1 WHERE id = $1`, [k.id]);
-    expect((await as(admin.token).patch(url, { coverageAmount: 450000, reason: 'Too late' })).body.error.code).toBe('invalid_transition');
+    expect((await as(admin.token).patch(url, { coverageAmount: 200000, reason: 'Too late' })).body.error.code).toBe('invalid_transition');
     // … nor on a cancelled application.
     const q = await painterWithPoints(600);
     const c = (await apply(q.token)).body.policy;
     await as(admin.token).post(`/api/v1/admin/kawach/${c.id}/cancel`, { reason: 'Insurer declined' });
-    const res = await as(admin.token).patch(`/api/v1/admin/kawach/${c.id}/coverage`, { coverageAmount: 450000, reason: 'Too late' });
+    const res = await as(admin.token).patch(`/api/v1/admin/kawach/${c.id}/coverage`, { coverageAmount: 200000, reason: 'Too late' });
     expect(res.status).toBe(409);
   });
 
-  it('captures family members (spouse + children) with limits and checks, shown to HQ and in the insurer packet', async () => {
+  it('covers the registered painter only: family members sent by an old app are ignored and never stored or exported', async () => {
     const p = await painterWithPoints(1000);
-    const bad: [string, object[]][] = [
-      ['two spouses', [family[0], { name: 'Second Wife', relation: 'spouse', dob: '1992-01-01' }]],
-      ['five children', [1, 2, 3, 4, 5].map((i) => ({ name: `Child ${i}`, relation: i % 2 ? 'son' : 'daughter', dob: yearsAgo(i) }))],
-      ['future DOB', [{ name: 'Baby Kumar', relation: 'son', dob: yearsAgo(0, 3) }]],
-      ['child aged 25', [{ name: 'Grown Son', relation: 'son', dob: yearsAgo(25) }]],
-      ['short name', [{ name: 'A', relation: 'daughter', dob: yearsAgo(4) }]],
-      ['long name', [{ name: 'A'.repeat(101), relation: 'daughter', dob: yearsAgo(4) }]],
-      ['unknown relation', [{ name: 'Kamla Devi', relation: 'mother', dob: '1960-01-01' }]],
-      ['bad date', [{ name: 'Raju Kumar', relation: 'son', dob: '2015-02-30' }]],
-    ];
-    for (const [label, members] of bad) {
-      const r = await apply(p.token, members);
-      expect(r.status, label).toBe(400);
-      expect(r.body.error.code, label).toBe('validation_error');
-    }
-    expect(await balance(p.id)).toBe(1000); // nothing deducted
-
-    // A child just under 25 and a newborn today are fine.
     const view = (await as(p.token).get('/api/v1/painter/kawach')).body;
-    expect(view.memberLimits).toEqual({ maxSpouses: 1, maxChildren: 4, maxChildAgeYears: 25 });
-    expect(view.savedMembers).toEqual([]);
-    const members = [...family, { name: 'Elder Son', relation: 'son', dob: yearsAgo(25, 1) }, { name: 'Baby Kumari', relation: 'daughter', dob: todayIst() }];
-    const res = await apply(p.token, members);
+    expect(view).not.toHaveProperty('savedMembers');
+    expect(view).not.toHaveProperty('memberLimits');
+
+    const family = [{ name: 'Sunita Devi', relation: 'spouse', dob: '1990-04-12' }, { name: 'Raju Kumar', relation: 'son', dob: '2015-06-01' }];
+    const res = await apply(p.token, { members: family });
     expect(res.status).toBe(201);
-    expect(res.body.policy.members).toEqual(members);
-    expect((await as(admin.token).get(`/api/v1/admin/kawach/${res.body.policy.id}`)).body.policy.members).toEqual(members);
+    expect(res.body.policy).not.toHaveProperty('members');
+    expect(res.body.policy).toMatchObject({ coverageAmount: 300000, nominee: { name: 'Sunita Devi', relation: 'Wife' } }); // nominee kept for claims
+    expect((await pool.query(`SELECT members FROM kawach_policies WHERE id = $1`, [res.body.policy.id])).rows[0].members).toEqual([]);
+    expect((await as(admin.token).get(`/api/v1/admin/kawach/${res.body.policy.id}`)).body.policy).not.toHaveProperty('members');
+    expect(await auditOf('kawach.apply', res.body.policy.id)).toEqual({ points: 500 });
 
     const packet = await as(admin.token).get('/api/v1/admin/kawach/insurer-packet').query({ status: 'pending_submission' });
-    expect(packet.text.split('\r\n')[0]).toContain('Family Members');
+    const header = packet.text.replace(/^﻿/, '').split('\r\n')[0];
+    expect(header).toContain('Insured');
+    expect(header).toContain('Cashless Cover (INR)');
+    expect(header).not.toMatch(/Family|Lives Covered/);
     const row = packet.text.split('\r\n').find((l) => l.includes(res.body.policy.id))!;
-    expect(row).toContain(`Spouse: Sunita Devi (1990-04-12); Son: Raju Kumar (${family[1].dob}); Daughter: Pinky Kumari (${family[2].dob})`);
-    expect(row).toContain('GHI Family Floater,6,'); // painter + 5 members
+    expect(row).toContain('Painter only (family not covered)');
+    expect(row).not.toContain('Raju Kumar');
 
-    // Painter alone is still allowed.
-    const solo = await painterWithPoints(600);
-    const s = await apply(solo.token, []);
-    expect(s.status).toBe(201);
-    expect(s.body.policy.members).toEqual([]);
-  });
-
-  it('a renewal defaults to the previous policy\'s members (dropping children who aged out); explicit members win', async () => {
-    const p = await painterWithPoints(3000);
-    const first = (await apply(p.token, family)).body.policy;
-    await as(admin.token).post(`/api/v1/admin/kawach/${first.id}/forward`);
-    await issue(first.id);
-    // One more child on the old policy who has since turned 25 (added directly: the API would refuse it).
-    const aged = { name: 'Old Son', relation: 'son', dob: yearsAgo(26) };
-    await pool.query(`UPDATE kawach_policies SET members = members || $2::jsonb, expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 10 WHERE id = $1`,
-      [first.id, JSON.stringify([aged])]);
-
-    const view = (await as(p.token).get('/api/v1/painter/kawach')).body;
-    expect(view.state).toBe('renewal_due');
-    expect(view.savedMembers).toEqual(family); // pre-fills the app form
-
-    const renewal = (await apply(p.token)).body.policy; // no members sent
-    expect(renewal.renewalOf).toBe(first.id);
-    expect(renewal.members).toEqual(family);
-
-    // Next year the painter changes the family list explicitly.
-    await as(admin.token).post(`/api/v1/admin/kawach/${renewal.id}/forward`);
-    await issue(renewal.id);
-    await pool.query(`UPDATE kawach_policies SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 5 WHERE id = $1`, [renewal.id]);
-    await pool.query(`UPDATE kawach_policies SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date - 1 WHERE id = $1`, [first.id]);
-    const changed = (await apply(p.token, [family[0]])).body.policy;
-    expect(changed.renewalOf).toBe(renewal.id);
-    expect(changed.members).toEqual([family[0]]);
-
-    // The auto-renew sweep keeps the members too.
-    const auto = await painterWithPoints(1100);
-    const x = (await apply(auto.token, family.slice(0, 2))).body.policy;
-    await as(admin.token).post(`/api/v1/admin/kawach/${x.id}/forward`);
-    await issue(x.id);
-    await pool.query(`UPDATE kawach_policies SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 5 WHERE id = $1`, [x.id]);
+    // A renewal (here via the auto-renew sweep) is painter-only too.
+    await as(admin.token).post(`/api/v1/admin/kawach/${res.body.policy.id}/forward`);
+    await issue(res.body.policy.id);
+    await pool.query(`UPDATE kawach_policies SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 5 WHERE id = $1`, [res.body.policy.id]);
     await kawachSweep();
-    const autoView = (await as(auto.token).get('/api/v1/painter/kawach')).body;
-    expect(autoView.application).toMatchObject({ renewalOf: x.id, members: family.slice(0, 2) });
+    const renewal = (await as(p.token).get('/api/v1/painter/kawach')).body.application;
+    expect(renewal).toMatchObject({ renewalOf: res.body.policy.id, coverageAmount: 300000 });
+    expect(renewal).not.toHaveProperty('members');
+    expect((await pool.query(`SELECT members FROM kawach_policies WHERE id = $1`, [renewal.id])).rows[0].members).toEqual([]);
   });
 });
 

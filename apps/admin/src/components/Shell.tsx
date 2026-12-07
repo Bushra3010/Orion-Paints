@@ -13,6 +13,7 @@ const NAV: { href: string; label: string; icon: IconName; modules?: Module[] }[]
   { href: '/qr-batches', label: 'QR Batch Production', icon: 'qr', modules: ['qrBatches'] },
   { href: '/qr-codes', label: 'QR Inventory Registry', icon: 'list', modules: ['qrBatches'] },
   { href: '/dealers', label: 'Dealers & Maal Khapat', icon: 'store', modules: ['dealers'] },
+  { href: '/collections', label: 'Daily Collection', icon: 'coins', modules: ['dealers'] },
   { href: '/painters', label: 'Painters Directory', icon: 'users', modules: ['painters'] },
   { href: '/orders', label: 'Order Management', icon: 'truck', modules: ['orders', 'lifeStore'] },
   { href: '/life-store', label: 'Life Store Catalog', icon: 'gift', modules: ['lifeStore'] },

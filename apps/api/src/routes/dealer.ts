@@ -43,6 +43,8 @@ dealerRouter.post('/qr/redeem', async (req, res) => {
       // The dealer must tick "I confirm I have paid ₹X cash to <painter>" — anything but literal true is refused.
       cashConfirmedPaid: z.literal(true, { message: 'Confirm that cash has been paid to the painter' }),
       deviceId: z.string().trim().min(1).max(120),
+      // "Add this product's volume to the running scheme?" — omitted = YES.
+      addToSchemes: z.boolean().default(true),
     })
     .parse(req.body);
   const receipt = await redeemScan(req.dealer!, input, req.ip ?? null);

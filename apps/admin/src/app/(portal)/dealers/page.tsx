@@ -5,7 +5,7 @@ import { useCan } from '@/components/session';
 import { Alert, Badge, Button, Card, ConfirmDialog, Empty, Input, Kpi, PageHeader, Segmented, Select, Spinner, statusTone, td, th, toast } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatINR, formatNum, formatVolume } from '@/lib/format';
-import { DEALER_REGIONS, type Dealer } from '@/lib/types';
+import { DEALER_REGIONS, type Dealer, type SalesmanOption } from '@/lib/types';
 import { DealerDetail } from './DealerDetail';
 import { DealerForm } from './DealerForm';
 
@@ -13,6 +13,8 @@ interface ListResponse {
   dealers: Dealer[];
   summary: { litres: number; kg: number; turnover: number; dealersWithGaps: number };
   period: { timeframe: 'monthly' | 'yearly'; month: string; label: string };
+  /** Empty for a signed-in salesman (they only ever see their own dealers). */
+  salesmen: SalesmanOption[];
 }
 
 export default function DealersPage() {
@@ -21,6 +23,7 @@ export default function DealersPage() {
   const [month, setMonth] = useState('');
   const [region, setRegion] = useState('all');
   const [status, setStatus] = useState('all');
+  const [salesmanId, setSalesmanId] = useState('all');
   const [search, setSearch] = useState('');
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState('');
@@ -30,7 +33,7 @@ export default function DealersPage() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const q = new URLSearchParams({ timeframe, region, status });
+    const q = new URLSearchParams({ timeframe, region, status, salesmanId });
     if (month) q.set('month', month);
     if (search.trim()) q.set('search', search.trim());
     try {
@@ -39,7 +42,7 @@ export default function DealersPage() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [timeframe, month, region, status, search]);
+  }, [timeframe, month, region, status, salesmanId, search]);
   useEffect(() => {
     const t = setTimeout(load, 200);
     return () => clearTimeout(t);
@@ -83,7 +86,14 @@ export default function DealersPage() {
           <option value="hold">On hold</option>
           <option value="archived">Archived</option>
         </Select>
-        <Input placeholder="Search name, code, city, phone…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" aria-label="Search dealers" />
+        {(data?.salesmen.length ?? 0) > 0 && (
+          <Select value={salesmanId} onChange={(e) => setSalesmanId(e.target.value)} className="max-w-48" aria-label="Salesman">
+            <option value="all">All salesmen</option>
+            {data!.salesmen.map((m) => <option key={m.id} value={m.id}>{m.name}{m.status !== 'active' ? ' (disabled)' : ''}</option>)}
+            <option value="none">No salesman</option>
+          </Select>
+        )}
+        <Input placeholder="Search name, code, city, district, phone…" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" aria-label="Search dealers" />
       </div>
 
       {s && (
@@ -101,7 +111,7 @@ export default function DealersPage() {
             <table className="w-full">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className={th}>Dealer</th><th className={`${th} text-right`}>Volume moved</th>
+                  <th className={th}>Dealer</th><th className={th}>District</th><th className={th}>Salesman</th><th className={`${th} text-right`}>Volume moved</th>
                   <th className={`${th} text-right`}>Turnover</th><th className={`${th} text-right`}>QR scans</th><th className={th}>Credit available</th>
                   <th className={th}>Product gaps</th><th className={th}>Status</th><th className={th}><span className="sr-only">Actions</span></th>
                 </tr>
@@ -114,6 +124,11 @@ export default function DealersPage() {
                       <td className={`${td} min-w-52`}>
                         <button onClick={() => setDetail(d)} className="text-left font-semibold text-navy hover:text-orange-ink hover:underline" title="Open product-wise breakdown">{d.name}</button>
                         <div className="font-mono text-xs text-slate-500">{d.code} · {d.city} · {d.region}</div>
+                      </td>
+                      <td className={`${td} whitespace-nowrap text-xs`}>{d.district ?? <span className="text-slate-400">—</span>}</td>
+                      <td className={`${td} whitespace-nowrap text-xs`}>
+                        {d.salesmanName ?? <span className="text-slate-400">Unassigned</span>}
+                        {d.salesmanOverride && <div className="text-[11px] text-slate-500" title="Picked by hand, not by district">manual</div>}
                       </td>
                       <td className={`${td} whitespace-nowrap text-right font-mono text-xs`}>{formatVolume(d.consumption!.litres, d.consumption!.kg)}</td>
                       <td className={`${td} whitespace-nowrap text-right font-mono`}>{formatINR(d.consumption!.turnover, true)}</td>
@@ -150,7 +165,7 @@ export default function DealersPage() {
         )}
       </Card>
 
-      {editing && <DealerForm dealer={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <DealerForm dealer={editing === 'new' ? null : editing} salesmen={data?.salesmen ?? []} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       {detail && <DealerDetail dealer={detail} month={data?.period.month ?? month} onClose={() => setDetail(null)} onChanged={load} />}
       <ConfirmDialog
         open={!!statusChange}

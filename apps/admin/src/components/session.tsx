@@ -16,6 +16,8 @@ export interface StaffUser {
   approval_limit: number;
   permissions: Partial<Record<Module, Partial<Record<Action, boolean>>>>;
   must_change_password?: boolean;
+  /** Field salesman: the API limits every dealer-linked list to their mapped dealers. */
+  is_salesman?: boolean;
 }
 
 const Ctx = createContext<StaffUser | null>(null);

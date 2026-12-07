@@ -5,7 +5,7 @@ import { pool, withTransaction } from '../db.js';
 import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { makeToken } from '../lib/qrToken.js';
-import { requirePermission } from '../middleware/auth.js';
+import { dealerScope, requirePermission } from '../middleware/auth.js';
 
 export const adminQrBatchesRouter = Router();
 export const adminQrCodesRouter = Router();
@@ -173,6 +173,9 @@ adminQrCodesRouter.get('/', requirePermission('qrBatches', 'view'), async (req, 
     params.push(q.status);
     where.push(`qc.status = $${params.length}`);
   }
+  // A salesman only sees coupons redeemed at their own dealers.
+  const mine = dealerScope(req.admin, 'qc.redeemed_by_dealer_id', params);
+  if (mine) where.push(mine);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const total = await pool.query(`SELECT COUNT(*)::int AS n FROM qr_codes qc ${whereSql}`, params);
   const { rows } = await pool.query(

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { usePainter } from '@/components/painter';
-import { ProgressBar, REWARD_ICON, SchemeBanner, targetText, type PainterScheme } from '@/components/schemes';
+import { countsText, ProgressBar, REWARD_ICON, SchemeBanner, targetText, type PainterScheme } from '@/components/schemes';
 import { Badge, Button, Card, ErrorState, Spinner, toast } from '@/components/ui';
 import { api, ApiError, useApi } from '@/lib/api';
 import { date, num } from '@/lib/format';
@@ -47,6 +47,7 @@ function SchemeCard({ scheme: s, onChange }: { scheme: PainterScheme; onChange: 
   const ended = s.state === 'ended';
   const p = s.progress;
   const unit = t(p.unit === 'L' ? 'schemes.unit.L' : 'schemes.unit.Pts');
+  const counts = countsText(s);
 
   async function join() {
     setBusy(true);
@@ -85,6 +86,10 @@ function SchemeCard({ scheme: s, onChange }: { scheme: PainterScheme; onChange: 
             <div className="text-[11px] text-slate-500">{t('schemes.dates', { start: date(s.startDate), end: date(s.endDate) })}</div>
           </div>
         </div>
+
+        <p className={`rounded-xl px-3 py-2 text-xs ${counts ? 'bg-amber-50 font-semibold text-navy ring-1 ring-amber-200' : 'bg-slate-50 text-slate-600'}`}>
+          {counts ? t('schemes.counts', { products: counts }) : t('schemes.countsAll')}
+        </p>
 
         <div>
           <div className="mb-1 flex items-baseline justify-between text-sm">

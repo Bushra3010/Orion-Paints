@@ -8,12 +8,16 @@ import { api, ApiError, deviceId, useApi } from '@/lib/api';
 import { dateTime, inr, num } from '@/lib/format';
 
 interface Painter { id: string; name: string; phone: string; city: string; kycStatus: string; status: string; rewardPoints: number }
-type Valid = { valid: true; serial: string; batchNumber: string; product: { name: string; sku: string; packSize: string }; cashToPay: number; pointsToCredit: number; painter: { id: string; name: string; phone: string } };
+type Valid = { valid: true; serial: string; batchNumber: string; product: { name: string; sku: string; packSize: string }; cashToPay: number; pointsToCredit: number; painter: { id: string; name: string; phone: string };
+  /** Running schemes (active, joined by the painter, approved by this dealer) this product counts toward. */
+  runningSchemes?: { id: string; title: string }[] };
 type Invalid = { valid: false; code: string; message: string; details?: { redeemedAt?: string; redeemedByPainter?: string; batchNumber?: string } };
 interface Receipt {
   receiptNumber: string; scannedAt: string; serial: string; batchNumber: string; product: { name: string; sku: string; packSize: string };
   cashPaid: number; pointsCredited: number; painter: { name: string; phone: string; rewardPointsBalance: number };
   dealer: { code: string; name: string; city: string }; creditNoteNumber: string;
+  /** Schemes this scan was added to. */
+  schemes?: { id: string; title: string }[];
 }
 
 const REJECTION_TITLE: Record<string, string> = {
@@ -29,6 +33,8 @@ export default function ScanPage() {
   const [result, setResult] = useState<Valid | Invalid | null>(null);
   const [checking, setChecking] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // "Add this product's volume to the running scheme?" — YES unless the dealer picks NO.
+  const [addToSchemes, setAddToSchemes] = useState(true);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [manual, setManual] = useState('');
@@ -46,6 +52,7 @@ export default function ScanPage() {
     setChecking(true);
     setError('');
     setConfirmed(false);
+    setAddToSchemes(true);
     try {
       setResult(await api<Valid | Invalid>('/dealer/qr/validate', { method: 'POST', body: { tokenOrSerial: code, painterId: painter.id, deviceId: deviceId(), ...(coords ?? {}) } }));
     } catch (e) {
@@ -62,7 +69,10 @@ export default function ScanPage() {
     try {
       const r = await api<{ receipt: Receipt }>('/dealer/qr/redeem', {
         method: 'POST',
-        body: { tokenOrSerial: result.serial, painterId: painter.id, cashConfirmedPaid: true, deviceId: deviceId(), ...(coords ?? {}) },
+        body: {
+          tokenOrSerial: result.serial, painterId: painter.id, cashConfirmedPaid: true, deviceId: deviceId(), ...(coords ?? {}),
+          ...(result.runningSchemes?.length ? { addToSchemes } : {}),
+        },
       });
       setReceipt(r.receipt);
       setResult(null);
@@ -75,7 +85,7 @@ export default function ScanPage() {
     }
   }
 
-  const reset = () => { setResult(null); setReceipt(null); setConfirmed(false); setManual(''); setError(''); };
+  const reset = () => { setResult(null); setReceipt(null); setConfirmed(false); setAddToSchemes(true); setManual(''); setError(''); };
   const submitManual = (e: FormEvent) => { e.preventDefault(); if (manual.trim().length >= 4) check(manual.trim().toUpperCase()); };
 
   if (dealer?.status === 'hold') return <p className="m-4 rounded-2xl bg-rose-50 p-4 text-rose-700">Scanning is blocked while your account is on hold.</p>;
@@ -96,6 +106,7 @@ export default function ScanPage() {
               ['Batch', <span key="b" className="font-mono">{receipt.batchNumber}</span>],
               ['Cash paid to painter', <b key="c" className="font-mono text-base">{inr(receipt.cashPaid)}</b>],
               ['Points credited', <b key="p" className="font-mono">{num(receipt.pointsCredited)} pts (balance {num(receipt.painter.rewardPointsBalance)})</b>],
+              ...(receipt.schemes?.length ? [['Added to scheme', receipt.schemes.map((x) => x.title).join(', ')]] : []),
               ['Dealer', `${receipt.dealer.name} (${receipt.dealer.code})`],
               ['Credit note', <span key="cn" className="font-mono">{receipt.creditNoteNumber}</span>],
             ].map(([k, v]) => (
@@ -144,6 +155,27 @@ export default function ScanPage() {
               <div className="rounded-2xl bg-emerald-50 p-3"><div className="text-xs font-semibold text-emerald-800">Cash to pay</div><div className="font-mono text-3xl font-extrabold text-emerald-700">{inr(result.cashToPay)}</div></div>
               <div className="rounded-2xl bg-amber-50 p-3"><div className="text-xs font-semibold text-amber-800">Points to credit</div><div className="font-mono text-3xl font-extrabold text-amber-700">{num(result.pointsToCredit)}</div></div>
             </div>
+            {result.runningSchemes && result.runningSchemes.length > 0 && (
+              <div role="radiogroup" aria-label="Add this product's volume to the running scheme?" className="rounded-2xl bg-sky-50 p-3 ring-1 ring-sky-200">
+                <div className="font-semibold text-navy">Add this product&apos;s volume to the running scheme?</div>
+                <ul className="mt-1 space-y-0.5 text-sm text-slate-700">
+                  {result.runningSchemes.map((x) => <li key={x.id}>🎯 {x.title}</li>)}
+                </ul>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {([true, false] as const).map((v) => (
+                    <button key={String(v)} type="button" role="radio" aria-checked={addToSchemes === v} onClick={() => setAddToSchemes(v)}
+                      className={`min-h-12 rounded-xl text-base font-bold ring-2 transition ${addToSchemes === v
+                        ? v ? 'bg-emerald-600 text-white ring-emerald-600' : 'bg-slate-700 text-white ring-slate-700'
+                        : 'bg-white text-slate-600 ring-slate-200'}`}>
+                      {v ? 'YES' : 'NO'}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  {addToSchemes ? 'This scan will count toward the scheme target.' : 'This scan will not count toward the scheme. Cash and points are paid as usual.'}
+                </p>
+              </div>
+            )}
             <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-2xl bg-slate-50 p-3">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 h-6 w-6 shrink-0 accent-emerald-600" />
               <span className="font-semibold text-navy">I confirm I have paid {inr(result.cashToPay)} cash to {result.painter.name}</span>

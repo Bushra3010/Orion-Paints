@@ -43,7 +43,7 @@ dealerPaintersRouter.get('/dashboard', async (req, res) => {
                        SUM(total_coupon_cash_value + adjustments) AS amount, COUNT(*)::int AS days
                 FROM dealer_credit_notes WHERE dealer_id = $1 AND reconciliation_month = $2 HAVING COUNT(*) > 0`, [id, month]),
     pool.query(
-      `SELECT p.id, p.name, COUNT(*)::int AS scans, COALESCE(SUM(CASE WHEN pr.unit = 'L' THEN pr.pack_volume_litres END), 0) AS litres
+      `SELECT p.id, p.name, COUNT(*)::int AS scans, COALESCE(SUM(CASE WHEN pr.unit IN ('L', 'ML') THEN pr.pack_volume_litres END), 0) AS litres
        FROM qr_scans s JOIN painters p ON p.id = s.painter_id JOIN qr_codes qc ON qc.id = s.qr_code_id JOIN products pr ON pr.id = qc.product_id
        WHERE s.dealer_id = $1 AND s.status = 'valid' AND s.scanned_at >= ${MONTH_START}
        GROUP BY p.id ORDER BY litres DESC, scans DESC LIMIT 5`,
@@ -188,7 +188,7 @@ dealerPaintersRouter.get('/leaderboard', async (req, res) => {
     pool.query(
       `SELECT p.id, p.name, p.phone, p.status, p.kyc_status AS "kycStatus",
               COUNT(s.id) FILTER (WHERE s.status = 'valid')::int AS scans,
-              COALESCE(SUM(CASE WHEN s.status = 'valid' AND pr.unit = 'L' THEN pr.pack_volume_litres END), 0) AS litres,
+              COALESCE(SUM(CASE WHEN s.status = 'valid' AND pr.unit IN ('L', 'ML') THEN pr.pack_volume_litres END), 0) AS litres,
               COALESCE(SUM(s.points_earned) FILTER (WHERE s.status = 'valid'), 0)::int AS points,
               COALESCE(SUM(s.cash_paid) FILTER (WHERE s.status = 'valid'), 0) AS cash
        FROM painters p

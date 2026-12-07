@@ -30,7 +30,7 @@ async function draft(over: Record<string, unknown> = {}) {
     startDate: todayIst(), endDate: addDays(todayIst(), 30), ...over,
   });
   expect(r.status).toBe(201);
-  return r.body.scheme as { id: string; status: string; state: string; title: string };
+  return r.body.scheme as { id: string; status: string; state: string; title: string; products?: { id: string }[] };
 }
 const publish = async (id: string) => {
   const r = await as(admin.token).post(`/api/v1/admin/schemes/${id}/publish`);
@@ -194,6 +194,162 @@ describe('scheme progress', () => {
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.text).toContain(painter.phone);
     expect(csv.text).toContain('Yes');
+  });
+});
+
+describe('scheme products and the counter YES/NO', () => {
+  type Running = { id: string; title: string }[];
+  async function setup() {
+    const ctx = await dealerWithPainter();
+    const [a, b] = [await createProduct(admin.token), await createProduct(admin.token)];
+    const [ba, bb] = [await createBatch(admin.token, a.id), await createBatch(admin.token, b.id)];
+    let ia = 0;
+    let ib = 0;
+    const code = (which: 'a' | 'b') => (which === 'a' ? ba.codes[ia++] : bb.codes[ib++]).encrypted_token;
+    const validate = (token: string) => as(ctx.dealerToken).post('/api/v1/dealer/qr/validate', { tokenOrSerial: token, painterId: ctx.painter.id });
+    const redeem = (token: string, extra: Record<string, unknown> = {}) => as(ctx.dealerToken).post('/api/v1/dealer/qr/redeem',
+      { tokenOrSerial: token, painterId: ctx.painter.id, cashConfirmedPaid: true, deviceId: 'counter-sp', ...extra });
+    const live = async (over: Record<string, unknown>, join = true) => {
+      const s = await draft(over);
+      await publish(s.id);
+      expect((await as(ctx.dealerToken).post(`/api/v1/dealer/schemes/${s.id}/approve`)).status).toBe(200);
+      if (join) expect((await as(ctx.painterToken).post(`/api/v1/painter/schemes/${s.id}/join`)).status).toBe(200);
+      return s;
+    };
+    const progress = async (id: string) => (await as(ctx.painterToken).get(`/api/v1/painter/schemes/${id}`)).body.scheme.progress.value as number;
+    return { ...ctx, a, b, code, validate, redeem, live, progress };
+  }
+
+  it('lists pickable products and stores the selection on the scheme', async () => {
+    const extra = await createProduct(admin.token);
+    await pool.query(`UPDATE products SET active = FALSE WHERE id = $1`, [extra.id]);
+    const list = await as(admin.token).get('/api/v1/admin/schemes/products');
+    expect(list.status).toBe(200);
+    const ids = (list.body.products as { id: string }[]).map((p) => p.id);
+    expect(ids).toContain(product.id);
+    expect(ids).not.toContain(extra.id);
+    expect(list.body.products[0]).toHaveProperty('category');
+
+    const s = await draft({ productIds: [product.id, product.id] });
+    const detail = await as(admin.token).get(`/api/v1/admin/schemes/${s.id}`);
+    expect(detail.body.scheme.products.map((p: { id: string }) => p.id)).toEqual([product.id]);
+    expect(detail.body.scheme.products[0]).toMatchObject({ name: 'Test Luxury Emulsion', packSize: '20 L', unit: 'L' });
+    // No selection = all products, shown as an empty list.
+    expect((await draft()).products ?? []).toEqual([]);
+
+    // Inactive or unknown products are refused.
+    const bad = await as(admin.token).post('/api/v1/admin/schemes', {
+      title: 'Bad products', rewardType: 'gift', rewardDescription: 'Gift', targetMetric: 'points', targetValue: 100,
+      startDate: todayIst(), endDate: addDays(todayIst(), 5), productIds: [extra.id],
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('counts only scans of the selected products toward a scheme', async () => {
+    const t = await setup();
+    const onlyA = await t.live({ targetMetric: 'litres', targetValue: 100, productIds: [t.a.id] });
+    const all = await t.live({ targetMetric: 'litres', targetValue: 100 });
+    const pointsB = await t.live({ targetMetric: 'points', targetValue: 1000, productIds: [t.b.id] });
+
+    expect((await t.redeem(t.code('a'))).status).toBe(200);
+    expect((await t.redeem(t.code('b'))).status).toBe(200);
+    expect((await t.redeem(t.code('b'))).status).toBe(200);
+
+    expect(await t.progress(onlyA.id)).toBe(20);
+    expect(await t.progress(all.id)).toBe(60);
+    expect(await t.progress(pointsB.id)).toBe(600);
+
+    // ML packs are stored in litres and count as volume; Kg packs never add litres.
+    await pool.query(`UPDATE products SET unit = 'ML', pack_size = '900 ML', pack_volume_litres = 0.9 WHERE id = $1`, [t.a.id]);
+    expect(await t.progress(onlyA.id)).toBe(0.9);
+    await pool.query(`UPDATE products SET unit = 'Kg', pack_size = '20 Kg' WHERE id = $1`, [t.a.id]);
+    expect(await t.progress(onlyA.id)).toBe(0);
+    expect(await t.progress(all.id)).toBe(40);
+
+    // The selection is shown to the painter, the dealer and HQ.
+    const painterView = (await as(t.painterToken).get(`/api/v1/painter/schemes/${onlyA.id}`)).body.scheme;
+    expect(painterView.products.map((p: { id: string }) => p.id)).toEqual([t.a.id]);
+    const dealerView = (await as(t.dealerToken).get(`/api/v1/dealer/schemes/${onlyA.id}`)).body.scheme;
+    expect(dealerView.products.map((p: { id: string }) => p.id)).toEqual([t.a.id]);
+    const hq = (await as(admin.token).get(`/api/v1/admin/schemes/${onlyA.id}`)).body;
+    expect(hq.participants[0].progress.value).toBe(0);
+  });
+
+  it('validate lists running schemes only when the scan would count toward one', async () => {
+    const t = await setup();
+    // Nothing joined yet: no question.
+    const before = await t.validate(t.code('a'));
+    expect(before.body).toMatchObject({ valid: true, runningSchemes: [] });
+
+    const onlyB = await t.live({ targetMetric: 'litres', targetValue: 100, productIds: [t.b.id] });
+    await t.live({ targetMetric: 'points', targetValue: 100 }, false); // approved but not joined
+    await t.live({ startDate: addDays(todayIst(), 3), endDate: addDays(todayIst(), 10) }); // upcoming
+    const notApproved = await draft();
+    await publish(notApproved.id);
+
+    expect((await t.validate(t.code('a'))).body.runningSchemes).toEqual([]);
+    const forB = (await t.validate(t.code('b'))).body.runningSchemes as Running;
+    expect(forB).toEqual([{ id: onlyB.id, title: onlyB.title }]);
+
+    // A litres scheme does not ask about a Kg pack (it adds no volume); a points scheme still does.
+    const pts = await t.live({ targetMetric: 'points', targetValue: 500, productIds: [t.b.id] });
+    await pool.query(`UPDATE products SET unit = 'Kg', pack_size = '20 Kg' WHERE id = $1`, [t.b.id]);
+    expect(((await t.validate(t.code('b'))).body.runningSchemes as Running).map((x) => x.id)).toEqual([pts.id]);
+
+    // Closed schemes stop asking.
+    await as(admin.token).post(`/api/v1/admin/schemes/${pts.id}/close`);
+    expect((await t.validate(t.code('b'))).body.runningSchemes).toEqual([]);
+  });
+
+  it('YES (default) counts the scan, NO keeps it out of schemes; cash and points are unchanged', async () => {
+    const t = await setup();
+    const s = await t.live({ targetMetric: 'litres', targetValue: 100 });
+
+    const yes = await t.redeem(t.code('a'));
+    expect(yes.status).toBe(200);
+    expect(yes.body.receipt.schemes).toEqual([{ id: s.id, title: s.title }]);
+
+    const no = await t.redeem(t.code('a'), { addToSchemes: false });
+    expect(no.status).toBe(200);
+    expect(no.body.receipt).toMatchObject({ cashPaid: 150, pointsCredited: 300, schemes: [] });
+    const explicitYes = await t.redeem(t.code('b'), { addToSchemes: true });
+    expect(explicitYes.body.receipt.schemes).toHaveLength(1);
+
+    expect(await t.progress(s.id)).toBe(40);
+    const flags = await pool.query(`SELECT count_in_schemes FROM qr_scans WHERE painter_id = $1 AND status = 'valid' ORDER BY scanned_at`, [t.painter.id]);
+    expect(flags.rows.map((r) => r.count_in_schemes)).toEqual([true, false, true]);
+    const bal = await pool.query(`SELECT reward_points FROM painters WHERE id = $1`, [t.painter.id]);
+    expect(Number(bal.rows[0].reward_points)).toBe(900);
+
+    expect((await t.redeem(t.code('a'), { addToSchemes: 'no' })).status).toBe(400);
+  });
+
+  it('NO without a running scheme does not exclude the scan', async () => {
+    const t = await setup();
+    expect((await t.redeem(t.code('a'), { addToSchemes: false })).status).toBe(200);
+    // The painter joins afterwards: the earlier in-window scan counts as it always did.
+    const s = await t.live({ targetMetric: 'points', targetValue: 1000 });
+    expect(await t.progress(s.id)).toBe(300);
+  });
+
+  it('locks the product selection after publishing', async () => {
+    const other = await createProduct(admin.token);
+    const s = await draft({ productIds: [product.id] });
+    const edited = await as(admin.token).patch(`/api/v1/admin/schemes/${s.id}`, { productIds: [product.id, other.id] });
+    expect(edited.status).toBe(200);
+    expect(edited.body.scheme.products).toHaveLength(2);
+    await publish(s.id);
+
+    const locked = await as(admin.token).patch(`/api/v1/admin/schemes/${s.id}`, { productIds: [product.id] });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error.code).toBe('scheme_locked');
+    expect(locked.body.error.details.fields).toContain('productIds');
+    const toAll = await as(admin.token).patch(`/api/v1/admin/schemes/${s.id}`, { productIds: null });
+    expect(toAll.status).toBe(409);
+    // Sending the same selection (in any order) with other edits is fine.
+    const same = await as(admin.token).patch(`/api/v1/admin/schemes/${s.id}`, { productIds: [other.id, product.id], title: 'Same products' });
+    expect(same.status).toBe(200);
+    expect(same.body.scheme.products).toHaveLength(2);
   });
 });
 
