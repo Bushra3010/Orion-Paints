@@ -6,14 +6,18 @@ import { useEffect, type ReactNode } from 'react';
 import { useCan, useStaff, type Module } from './session';
 import { Toaster } from './ui';
 import { Icon, type IconName } from './icons';
+import { NotificationBell } from './Notifications';
 
-const NAV: { href: string; label: string; icon: IconName; modules?: Module[] }[] = [
+const NAV: { href: string; label: string; icon: IconName; modules?: Module[]; salesmanOnly?: boolean }[] = [
+  { href: '/field', label: 'My Field Desk', icon: 'store', salesmanOnly: true },
   { href: '/', label: 'Executive Overview', icon: 'overview' },
   { href: '/products', label: 'Products & SKUs', icon: 'box', modules: ['products'] },
   { href: '/qr-batches', label: 'QR Batch Production', icon: 'qr', modules: ['qrBatches'] },
   { href: '/qr-codes', label: 'QR Inventory Registry', icon: 'list', modules: ['qrBatches'] },
   { href: '/dealers', label: 'Dealers & Maal Khapat', icon: 'store', modules: ['dealers'] },
   { href: '/collections', label: 'Daily Collection', icon: 'coins', modules: ['dealers'] },
+  { href: '/payment-reminders', label: 'Payment Reminders', icon: 'alert', modules: ['dealers'] },
+  { href: '/tasks', label: 'Salesman Tasks', icon: 'list', modules: ['tasks'] },
   { href: '/painters', label: 'Painters Directory', icon: 'users', modules: ['painters'] },
   { href: '/orders', label: 'Order Management', icon: 'truck', modules: ['orders', 'lifeStore'] },
   { href: '/life-store', label: 'Life Store Catalog', icon: 'gift', modules: ['lifeStore'] },
@@ -44,7 +48,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const user = useStaff();
   const can = useCan();
   // Until the profile loads show everything; then only modules this person can view.
-  const nav = NAV.filter((n) => !n.modules || !user || n.modules.some((m) => can(m, 'view')));
+  const nav = NAV.filter((n) => (n.salesmanOnly ? Boolean(user?.is_salesman) : !n.modules || !user || n.modules.some((m) => can(m, 'view'))))
+    .map((n) => (n.href === '/tasks' && user?.is_salesman ? { ...n, label: 'My Tasks' } : n));
   const active = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
 
   // After an admin reset, every screen except "Change password" is locked until a new password is set.
@@ -80,6 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="border-t border-white/10 px-4 py-3">
           <div className="truncate font-semibold text-white">{user?.name ?? '\u00a0'}</div>
           <div className="truncate text-xs text-slate-400">{user ? `${user.role_name} · ${user.region}` : '\u00a0'}</div>
+          <div className="mt-2"><NotificationBell light /></div>
           <div className="mt-2 flex gap-3">
             <Link href="/account/password" className="text-xs font-semibold text-slate-300 hover:text-white hover:underline">Change password</Link>
             <button onClick={logout} className="text-xs font-semibold text-mango hover:underline">Sign out</button>
@@ -90,6 +96,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print flex items-center justify-between gap-3 border-b-[3px] border-amber-brand bg-navy px-4 py-2.5 lg:hidden">
           <Logo light />
+          <span className="ml-auto"><NotificationBell light /></span>
           <button onClick={logout} className="text-xs font-semibold text-mango hover:underline">Sign out</button>
         </header>
         <nav className="no-print flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-1.5 lg:hidden">

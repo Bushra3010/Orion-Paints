@@ -54,7 +54,9 @@ export const CATEGORY_ICON: Record<string, string> = {
 
 // ── Dealer account statement & coupon ledger ────────────────────────────────
 
-export interface DealerBill { id: string; kind?: 'order' | 'debit_note'; debitNotes?: number; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number }
+export interface DealerBill { id: string; kind?: 'order' | 'debit_note'; debitNotes?: number; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number;
+  /** Bill date + the dealer's credit days (60 by default). Older recordings may not carry these. */
+  dueDate?: string; overdueDays?: number; billNote?: string | null }
 
 export type DealerLedgerType = 'order' | 'order_cancel' | 'order_revision' | 'payment' | 'credit_note' | 'adjustment' | 'debit_note';
 export type DealerPaymentMode = 'cn' | 'rebate' | 'bank' | 'cash' | 'cd';
@@ -76,6 +78,7 @@ export interface DealerPendingOrder {
 export interface DealerStatement {
   creditLimit: number; creditAvailable: number; outstanding: number;
   openBills: DealerBill[]; settledBills: DealerBill[]; totalDue: number; onAccount: number;
+  creditDays?: number; overdueAmount?: number; nextDueDate?: string | null;
   thisMonth: { billed: number; paid: number; creditNotes: number };
   creditNotesAwaitingPosting: { n: number; amount: number };
   pendingOrders: DealerPendingOrder[];

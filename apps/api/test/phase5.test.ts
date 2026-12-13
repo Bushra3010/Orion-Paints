@@ -38,9 +38,10 @@ async function dealerWithBills(quantities: number[]) {
 }
 
 describe('product categories', () => {
-  it('only the eight Orion categories are accepted', async () => {
+  it('only Orion categories are accepted', async () => {
     expect(PRODUCT_CATEGORIES).toEqual(['Interior Emulsion', 'Interior Washable Emulsion', 'Interior Luxury Emulsion', 'Exterior Emulsion',
-      'Exterior Premium Emulsion', 'Hi-Gloss Enamel', 'Cement (Powder)', 'Other']);
+      'Exterior Premium Emulsion', 'Hi-Gloss Enamel', 'Primer', 'Wall Putty (Powder)', 'Cement (Powder)', 'Waterproofing',
+      'Hardware & Accessories', 'Other']);
     const bad = await as(admin.token).post('/api/v1/admin/products', {
       sku: `X${Date.now() % 100000}`, name: 'Old category', category: 'Wall Putty', packSize: '40 Kg', unit: 'Kg', packVolumeLitres: 40,
       mrp: 10, dealerPrice: 9, defaultCashValue: 1, defaultPointsValue: 1,

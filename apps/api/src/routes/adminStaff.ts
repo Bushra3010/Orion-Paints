@@ -21,13 +21,14 @@ const P = (mods: Partial<Record<(typeof MODULES)[number], (typeof ACTIONS)[numbe
 /** Starting points for the permission matrix by department; HQ can adjust every box. */
 export const ROLE_TEMPLATES: Record<(typeof DEPARTMENTS)[number], { roleName: string; approvalLimit: number; permissions: Permissions }> = {
   Finance: { roleName: 'Accounts Executive', approvalLimit: 50_000, permissions: P({ creditNotes: ['view', 'edit', 'approve', 'export'], dealers: ['view', 'approve'], orders: ['view'], analytics: ['view'] }) },
-  Sales: { roleName: 'Sales Manager', approvalLimit: 0, permissions: P({ dealers: ['view', 'edit'], painters: ['view'], orders: ['view', 'edit'], products: ['view'], analytics: ['view', 'export'] }) },
+  Sales: { roleName: 'Sales Manager', approvalLimit: 0, permissions: P({ dealers: ['view', 'edit'], painters: ['view'], orders: ['view', 'edit'], products: ['view'], analytics: ['view', 'export'], tasks: ['view', 'edit'] }) },
   'KYC Verification': { roleName: 'KYC Officer', approvalLimit: 0, permissions: P({ painters: ['view', 'edit', 'approve'], kawach: ['view', 'edit'] }) },
   'Dealer Support': { roleName: 'Dealer Support Executive', approvalLimit: 0, permissions: P({ dealers: ['view', 'edit'], painters: ['view', 'edit'], orders: ['view', 'edit'], qrBatches: ['view'], fraud: ['view'] }) },
   Operations: { roleName: 'Operations Executive', approvalLimit: 0, permissions: P({ products: ['view', 'edit'], qrBatches: ['view', 'edit', 'export'], orders: ['view', 'edit'], lifeStore: ['view', 'edit'], kawach: ['view', 'edit', 'export'] }) },
   Marketing: { roleName: 'Marketing Manager', approvalLimit: 0, permissions: P({ lifeStore: ['view', 'edit', 'approve'], painters: ['view'], analytics: ['view', 'export'], qrBatches: ['view'], schemes: ['view', 'edit', 'approve', 'export'] }) },
   // Field salesman: sees only the dealers in their districts (and those dealers' ledger, orders, painters, CNs, Kawach).
-  Salesman: { roleName: 'Salesman', approvalLimit: 0, permissions: P({ dealers: ['view'], orders: ['view'], painters: ['view'], creditNotes: ['view'], kawach: ['view'] }) },
+  // They can also place orders for their dealers, add products to them, send payment reminders and update their tasks.
+  Salesman: { roleName: 'Salesman', approvalLimit: 0, permissions: P({ dealers: ['view'], orders: ['view'], painters: ['view'], creditNotes: ['view'], kawach: ['view'], tasks: ['view'] }) },
   Audit: { roleName: 'Internal Auditor', approvalLimit: 0, permissions: P({ audit: ['view', 'export'], fraud: ['view', 'edit', 'approve'], creditNotes: ['view', 'export'], dealers: ['view'], painters: ['view'], analytics: ['view'] }) },
 };
 

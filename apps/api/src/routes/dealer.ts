@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../db.js';
+import { listNotifications, markRead } from '../services/notifications.js';
 import { redeemScan, validateScan } from '../services/redeem.js';
+import { maybeRunReminderSweep } from '../services/reminders.js';
 
 export const dealerRouter = Router();
 
@@ -49,4 +51,16 @@ dealerRouter.post('/qr/redeem', async (req, res) => {
     .parse(req.body);
   const receipt = await redeemScan(req.dealer!, input, req.ip ?? null);
   res.json({ redeemed: true, receipt });
+});
+
+/** Dealer notifications (payment reminders). Opening the list runs the daily reminder sweep if it has not run today. */
+dealerRouter.get('/notifications', async (req, res) => {
+  await maybeRunReminderSweep();
+  res.json(await listNotifications({ type: 'dealer', id: req.dealer!.id }));
+});
+
+dealerRouter.post('/notifications/read', async (req, res) => {
+  const { ids } = z.object({ ids: z.array(z.string().uuid()).max(200).optional() }).parse(req.body ?? {});
+  await markRead({ type: 'dealer', id: req.dealer!.id }, ids);
+  res.json({ ok: true });
 });

@@ -2,23 +2,27 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
+import { HttpError } from '../lib/errors.js';
 import { currentMonth, MONTH_RE } from '../lib/periods.js';
 import { autoPostCreditNotes, cnPeriodLabel } from '../services/creditNotes.js';
 import { billStatement, ledgerEntries } from '../services/ledger.js';
-import { loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
+import { orderCatalog } from '../services/catalog.js';
+import { confirmDelivery, sendDeliveryOtp, SIGNATURE_MAX } from '../services/delivery.js';
+import { addOrderItems, loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
 
 /** Dealer app: direct factory ordering (PRD 4.2 #5) and the dealer coupon ledger (PRD 4.2 #4). */
 export const dealerOrdersRouter = Router();
 
 const cart = z.array(z.object({ productId: z.string().uuid(), quantity: z.number().int().positive().max(10_000) })).min(1).max(100);
 
+/** Ordering catalogue: Product → Base (only when the product has bases) → Pack size. `products` is the flat SKU list. */
 dealerOrdersRouter.get('/catalog', async (req, res) => {
-  const { rows } = await pool.query(
-    `SELECT id, sku, name, category, pack_size AS "packSize", unit, mrp, dealer_price AS "dealerPrice", color_swatch AS "colorSwatch", description
-     FROM products WHERE active ORDER BY category, name`,
-  );
-  res.json({ products: rows,
-    creditAvailable: (await pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [req.dealer!.id])).rows[0].credit_available });
+  const [families, credit] = await Promise.all([
+    orderCatalog(pool),
+    pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [req.dealer!.id]),
+  ]);
+  const products = families.flatMap((f) => f.variants.map((v) => ({ ...v, name: f.name, category: f.category, colorSwatch: f.colorSwatch, description: f.description })));
+  res.json({ families, products, creditAvailable: credit.rows[0].credit_available });
 });
 
 /** Cart review: totals and credit check without placing anything. */
@@ -46,6 +50,33 @@ dealerOrdersRouter.get('/orders', async (req, res) => {
 
 dealerOrdersRouter.get('/orders/:id', async (req, res) => {
   res.json({ order: await loadOrder(z.string().uuid().parse(req.params.id), req.dealer!.id) });
+});
+
+/** Add more products to an order Orion has not dispatched yet. */
+dealerOrdersRouter.post('/orders/:id/items', async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const body = z.object({ items: cart, note: z.string().trim().max(300).optional() }).parse(req.body);
+  if (req.dealer!.status !== 'active') throw new HttpError(403, 'dealer_on_hold', 'Your dealer account is on hold. Orders cannot be changed.');
+  await withTransaction((c) => addOrderItems(c, id, body, { type: 'dealer', id: req.dealer!.id, name: req.dealer!.name }, req.ip ?? null));
+  res.status(201).json({ order: await loadOrder(id, req.dealer!.id) });
+});
+
+/** Goods received: OTP to the registered mobile first (method "otp"), or confirm with a drawn signature. */
+dealerOrdersRouter.post('/orders/:id/delivery-otp', async (req, res) => {
+  res.json(await sendDeliveryOtp(z.string().uuid().parse(req.params.id), req.dealer!.id));
+});
+
+dealerOrdersRouter.post('/orders/:id/confirm-delivery', async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const body = z.object({
+    method: z.enum(['otp', 'signature']),
+    otp: z.string().regex(/^\d{6}$/).optional(),
+    signature: z.string().max(SIGNATURE_MAX).optional(),
+    receiverName: z.string().trim().min(2).max(120),
+    note: z.string().trim().max(500).optional(),
+  }).parse(req.body);
+  await confirmDelivery(id, req.dealer!, body, req.ip ?? null);
+  res.json({ order: await loadOrder(id, req.dealer!.id) });
 });
 
 /** One-tap repeat: same products and quantities at today's prices, to the same address. */

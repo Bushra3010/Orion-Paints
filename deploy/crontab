@@ -9,3 +9,6 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # 02:30 — Suraksha Kawach: mark lapsed covers expired, file auto-renewals.
 30 2 * * * cd /var/www/orion/apps/api && node dist/scripts/kawach-sweep.js >> /var/log/orion/kawach-sweep.log 2>&1
+
+# 09:30 — payment reminders for bills falling due / overdue (60-day credit), salesman follow-up tasks.
+30 9 * * * cd /var/www/orion/apps/api && node dist/scripts/payment-reminders.js >> /var/log/orion/payment-reminders.log 2>&1

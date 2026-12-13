@@ -71,7 +71,9 @@ describe('factory orders', () => {
     expect(dispatched.body.order).toMatchObject({ status: 'dispatched', dispatchDocket: 'LR-778812', carrier: 'VRL Logistics' });
     expect((await setOrder(a.id, { status: 'processing' })).status).toBe(409);
     expect((await setOrder(a.id, { status: 'cancelled', cancelReason: 'Changed mind' })).status).toBe(409);
-    expect((await setOrder(a.id, { status: 'delivered' })).body.order.deliveredAt).toBeTruthy();
+    // Delivery is the dealer's confirmation; HQ recording it for them must say how it was confirmed.
+    expect((await setOrder(a.id, { status: 'delivered' })).status).toBe(400);
+    expect((await setOrder(a.id, { status: 'delivered', deliveryNote: 'Dealer confirmed on call' })).body.order.deliveredAt).toBeTruthy();
 
     expect((await setOrder(b.id, { status: 'cancelled' })).status).toBe(400); // reason required
     const cancelled = await setOrder(b.id, { status: 'cancelled', cancelReason: 'Duplicate order' });
@@ -149,7 +151,8 @@ describe('dealers and Maal Khapat', () => {
     const deliver = async (dealer: { phone: string }, items: { productId: string; quantity: number }[]) => {
       const s = await loginByOtp(dealer.phone);
       const o = (await order(s.accessToken, items)).body.order;
-      await setOrder(o.id, { status: 'delivered', dispatchDocket: 'LR-1' });
+      await setOrder(o.id, { status: 'dispatched', dispatchDocket: 'LR-1' });
+      await setOrder(o.id, { status: 'delivered', deliveryNote: 'Dealer confirmed on call' });
       return s;
     };
     await deliver(a, [{ productId: product.id, quantity: 3 }, { productId: putty.id, quantity: 10 }]);

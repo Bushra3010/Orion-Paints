@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useCan } from '@/components/session';
+import { PickedLines, ProductPicker, type PickedLine } from '@/components/ProductPicker';
+import { useCan, useStaff } from '@/components/session';
 import { Alert, Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Segmented, Spinner, statusTone, Tabs, td, th, toast } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime, formatINR, formatNum } from '@/lib/format';
-import type { FactoryOrder } from '@/lib/types';
+import type { CatalogFamily, FactoryOrder, OrderEvent } from '@/lib/types';
+import { PlaceOrder } from './PlaceOrder';
 import { RewardOrders } from './RewardOrders';
 
 type Filter = 'open' | 'backorder' | 'submitted' | 'processing' | 'dispatched' | 'delivered' | 'cancelled' | 'all';
@@ -31,13 +33,29 @@ export default function OrdersPage() {
   );
 }
 
+const PLACED_BY: Record<string, string> = { dealer: 'Dealer', salesman: 'Salesman', admin: 'HQ' };
+
 function FactoryOrders() {
+  const can = useCan();
+  const staff = useStaff();
+  const canPlace = Boolean(staff?.is_salesman) || can('orders', 'edit');
+  const [placing, setPlacing] = useState(false);
   const [filter, setFilter] = useState<Filter>('open');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ListResponse | null>(null);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    // Arriving from the salesman desk's "Place order" button.
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('place') !== '1' && !q.get('search')) return;
+    const t = setTimeout(() => {
+      if (q.get('place') === '1') setPlacing(true);
+      if (q.get('search')) { setSearch(q.get('search')!); setFilter('all'); }
+    });
+    return () => clearTimeout(t);
+  }, []);
 
   const load = useCallback(async () => {
     const q = new URLSearchParams({ status: filter, page: String(page), pageSize: '50' });
@@ -77,13 +95,14 @@ function FactoryOrders() {
         <div className="flex gap-2 p-3">
           <Input placeholder="Order #, dealer, code or docket…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="max-w-sm" aria-label="Search orders" />
           {data && <span className="ml-auto self-center text-xs text-slate-500">{formatNum(data.total)} orders</span>}
+          {canPlace && <Button variant="primary" onClick={() => setPlacing(true)}>+ Place order for dealer</Button>}
         </div>
         {!data ? <Spinner /> : data.orders.length === 0 ? <Empty>No orders here.</Empty> : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className={th}>Order</th><th className={th}>Dealer</th><th className={th}>Placed</th><th className={`${th} text-right`}>Lines</th>
+                  <th className={th}>Order</th><th className={th}>Dealer</th><th className={th}>Placed</th><th className={th}>By</th><th className={`${th} text-right`}>Lines</th>
                   <th className={`${th} text-right`}>Grand total</th><th className={th}>Terms</th><th className={th}>Docket</th><th className={th}>Status</th>
                 </tr>
               </thead>
@@ -93,7 +112,11 @@ function FactoryOrders() {
                     <td className={td}><button className="font-mono text-xs font-semibold text-navy hover:underline">{o.orderNumber}</button>{o.repeatOf && <div className="text-[11px] text-slate-500">Repeat order</div>}{o.backorderOfNumber && <div className="text-[11px] text-slate-500">Back-order of {o.backorderOfNumber}</div>}</td>
                     <td className={`${td} min-w-48`}><div className="font-medium">{o.dealerName}</div><div className="font-mono text-xs text-slate-500">{o.dealerCode} · {o.dealerCity}</div></td>
                     <td className={`${td} whitespace-nowrap text-xs`}>{formatDateTime(o.createdAt)}</td>
-                    <td className={`${td} text-right font-mono`}>{o.lineCount}</td>
+                    <td className={`${td} text-xs`}>
+                      <Badge tone={o.placedByType === 'dealer' ? 'neutral' : o.placedByType === 'salesman' ? 'info' : 'warn'}>{PLACED_BY[o.placedByType] ?? o.placedByType}</Badge>
+                      {o.placedByType !== 'dealer' && o.placedByName && <div className="mt-0.5 max-w-28 truncate text-[11px] text-slate-500">{o.placedByName}</div>}
+                    </td>
+                    <td className={`${td} text-right font-mono`}>{o.lineCount}{o.additionCount > 0 && <div className="font-sans text-[11px] text-sky-700">+{o.additionCount} added</div>}</td>
                     <td className={`${td} whitespace-nowrap text-right font-mono`}>{formatINR(o.grandTotal, true)}</td>
                     <td className={`${td} text-xs`}>{o.paymentTerms}</td>
                     <td className={`${td} font-mono text-xs`}>{o.dispatchDocket ?? '—'}</td>
@@ -113,7 +136,41 @@ function FactoryOrders() {
         )}
       </Card>
       {openId && <OrderDetail key={openId} id={openId} onClose={() => setOpenId(null)} onChanged={load} onOpen={setOpenId} />}
+      {placing && <PlaceOrder onClose={() => setPlacing(false)} onPlaced={(o) => { setPlacing(false); load(); setOpenId(o.id); }} />}
     </>
+  );
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  placed: 'Order placed', items_added: 'Products added', status_processing: 'Processing started', status_dispatched: 'Dispatched',
+  status_submitted: 'Released to factory', status_cancelled: 'Cancelled', delivery_confirmed: 'Delivery confirmed by dealer',
+  delivery_recorded_by_hq: 'Delivery recorded by HQ', split: 'Part fulfilled · rest to back-order', backorder: 'Parked as pending stock',
+  backorder_created: 'Back-order created',
+};
+const WHO: Record<string, string> = { dealer: 'Dealer', salesman: 'Salesman', admin: 'HQ', system: 'System' };
+
+function History({ events }: { events: OrderEvent[] }) {
+  if (!events.length) return null;
+  return (
+    <div>
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Order history</h4>
+      <ol className="space-y-1.5 border-l-2 border-slate-200 pl-3 text-xs">
+        {events.map((e) => {
+          const d = e.details ?? {};
+          const items = (d.items as { name: string; base: string | null; packSize: string; quantity: number }[] | undefined) ?? [];
+          return (
+            <li key={e.id}>
+              <span className="font-semibold text-navy">{EVENT_LABEL[e.event] ?? e.event.replace(/_/g, ' ')}</span>
+              <span className="text-slate-500"> · {formatDateTime(e.createdAt)} · {e.actorName ?? '—'} ({WHO[e.actorType] ?? e.actorType})</span>
+              {items.length > 0 && <div className="text-slate-600">{items.map((i) => `${i.quantity} × ${i.name}${i.base ? ` ${i.base}` : ''} ${i.packSize}`).join(', ')} · +{formatINR(Number(d.added))}</div>}
+              {typeof d.docket === 'string' && <div className="text-slate-600">Docket {d.docket}{typeof d.carrier === 'string' ? ` · ${d.carrier}` : ''}</div>}
+              {typeof d.note === 'string' && d.note && <div className="text-slate-600">“{d.note}”</div>}
+              {typeof d.reason === 'string' && <div className="text-slate-600">Reason: {d.reason}</div>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -122,8 +179,12 @@ const statusLabel = (s: string) => (s === 'backorder' ? 'pending stock' : s);
 
 function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
   const can = useCan();
+  const staff = useStaff();
   const [o, setO] = useState<FactoryOrder | null>(null);
-  const [mode, setMode] = useState<'none' | 'dispatch' | 'cancel' | 'split'>('none');
+  const [mode, setMode] = useState<'none' | 'dispatch' | 'cancel' | 'split' | 'add' | 'deliver'>('none');
+  const [families, setFamilies] = useState<CatalogFamily[] | null>(null);
+  const [addLines, setAddLines] = useState<PickedLine[]>([]);
+  const [deliveryNote, setDeliveryNote] = useState('');
   const [fulfil, setFulfil] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
   const [docket, setDocket] = useState('');
@@ -172,9 +233,36 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
   }
   const startSplit = () => { setFulfil(Object.fromEntries((o?.items ?? []).map((i) => [i.id, String(i.quantity)]))); setNote(''); setMode('split'); };
   const submitCancel = (e: FormEvent) => { e.preventDefault(); update({ status: 'cancelled', cancelReason: reason }, 'Order cancelled · credit released'); };
+  const submitDeliver = (e: FormEvent) => { e.preventDefault(); update({ status: 'delivered', deliveryNote }, 'Delivery recorded for the dealer'); };
+  function startAdd() {
+    setAddLines([]);
+    setNote('');
+    setMode('add');
+    if (!families) api<{ families: CatalogFamily[] }>('/admin/orders/catalog').then((r) => setFamilies(r.families)).catch((e) => setError(e.message));
+  }
+  async function submitAdd() {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api<{ order: FactoryOrder }>(`/admin/orders/${id}/items`, { method: 'POST', body: {
+        items: addLines.map((l) => ({ productId: l.productId, quantity: l.quantity, ...(l.unitPrice !== undefined ? { unitPrice: l.unitPrice } : {}) })),
+        note: note.trim() || undefined,
+      } });
+      setO(r.order);
+      setMode('none');
+      toast(`${addLines.length} product${addLines.length === 1 ? '' : 's'} added · new total ${formatINR(r.order.grandTotal)}`);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const stepIdx = o ? STEPS.indexOf(o.status as (typeof STEPS)[number]) : -1;
-  const canEdit = can('orders', 'edit');
+  // Salesmen never change status; they can add products for their own dealers.
+  const canEdit = can('orders', 'edit') && !staff?.is_salesman;
+  const canAdd = Boolean(staff?.is_salesman) || can('orders', 'edit');
   const volume = o?.items?.reduce((a, i) => { if (i.unit === 'Kg') a.kg += i.quantity * i.packVolume; else a.l += i.quantity * i.packVolume; return a; }, { l: 0, kg: 0 });
 
   return (
@@ -186,7 +274,7 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
             <div>
               <div className="font-semibold text-navy">{o.dealerName}</div>
               <div className="text-xs text-slate-500">{o.dealerCode} · {o.deliveryAddress}</div>
-              <div className="mt-1 text-xs text-slate-500">Placed {formatDateTime(o.createdAt)} · {o.paymentTerms}</div>
+              <div className="mt-1 text-xs text-slate-500">Placed {formatDateTime(o.createdAt)} by <b>{o.placedByName ?? o.dealerName}</b> ({PLACED_BY[o.placedByType] ?? o.placedByType}) · {o.paymentTerms}</div>
             </div>
             <Badge tone={statusTone(o.status)}>{statusLabel(o.status)}</Badge>
           </div>
@@ -226,13 +314,38 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
             </ol>
           )}
           {o.dispatchDocket && <div className="text-xs">Docket / LR: <span className="font-mono font-semibold">{o.dispatchDocket}</span>{o.carrier && ` · ${o.carrier}`}</div>}
+          {o.status === 'dispatched' && <Alert tone="warn">Dispatched — waiting for the dealer to confirm receipt in their app (OTP or signature). Dispatch alone does not mark the order delivered.</Alert>}
+          {o.status === 'delivered' && (
+            o.deliveryConfirmedVia ? (
+              <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900 ring-1 ring-emerald-200">
+                <div>
+                  <div className="font-semibold">
+                    {o.deliveryConfirmedVia === 'hq' ? 'Delivery recorded by HQ' : `Received — confirmed by the dealer with ${o.deliveryConfirmedVia === 'otp' ? 'OTP on the registered mobile' : 'a signature'}`}
+                  </div>
+                  <div>{formatDateTime(o.deliveryConfirmedAt)} · login: {o.deliveryConfirmedByName}{o.deliveryReceiverName ? ` · received by ${o.deliveryReceiverName}` : ''}</div>
+                  {o.deliveryNote && <div>Note: {o.deliveryNote}</div>}
+                </div>
+                {o.deliverySignature && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={o.deliverySignature} alt="Dealer signature" className="h-16 rounded bg-white ring-1 ring-emerald-200" />
+                )}
+              </div>
+            ) : <div className="text-xs text-slate-500">Marked delivered {formatDateTime(o.deliveredAt)} (before dealer confirmations were recorded).</div>
+          )}
 
           <table className="w-full text-xs">
             <thead className="bg-slate-50"><tr><th className={th}>SKU</th><th className={`${th} text-right`}>Qty</th>{mode === 'split' && <><th className={`${th} text-right`}>Fulfil now</th><th className={`${th} text-right`}>To pending</th></>}<th className={`${th} text-right`}>Dealer price</th><th className={`${th} text-right`}>Line total</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {o.items!.map((i) => (
                 <tr key={i.id}>
-                  <td className={td}><span className="font-mono font-semibold">{i.sku}</span> <span className="text-slate-500">{i.name} · {i.packSize}</span></td>
+                  <td className={td}>
+                    <span className="font-mono font-semibold">{i.sku}</span> <span className="text-slate-500">{i.name}{i.base ? ` · ${i.base}` : ''} · {i.packSize}</span>
+                    {i.isAddition && (
+                      <div className="mt-0.5 text-[11px] text-sky-700">
+                        <Badge tone="info">added</Badge> by {i.addedByName ?? '—'} ({PLACED_BY[i.addedByType] ?? i.addedByType}) · {formatDateTime(i.addedAt)}{i.additionNote ? ` · “${i.additionNote}”` : ''}
+                      </div>
+                    )}
+                  </td>
                   <td className={`${td} text-right font-mono`}>{formatNum(i.quantity)}</td>
                   {mode === 'split' && (() => {
                     const n = Math.max(0, Math.min(i.quantity, Math.floor(Number(fulfil[i.id] ?? i.quantity) || 0)));
@@ -257,6 +370,24 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
             </tfoot>
           </table>
 
+          {canAdd && ['submitted', 'processing', 'backorder'].includes(o.status) && mode === 'none' && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+              <Button onClick={startAdd}>+ Add products to this order</Button>
+              <span className="text-xs text-slate-500">Dealer asked for more, or extra stock is going with this dispatch.</span>
+            </div>
+          )}
+          {mode === 'add' && (
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              {!families ? <Spinner /> : <ProductPicker families={families} priceEditable={!staff?.is_salesman} onAdd={(l) => setAddLines((ls) => [...ls, l])} />}
+              <PickedLines lines={addLines} onRemove={(i) => setAddLines((ls) => ls.filter((_, j) => j !== i))} />
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Note (optional)" className="min-w-64 flex-1"><Input value={note} maxLength={300} placeholder="e.g. Dealer called — add 2 more" onChange={(e) => setNote(e.target.value)} /></Field>
+                <Button variant="primary" disabled={busy || !addLines.length} onClick={submitAdd}>{busy ? 'Saving…' : 'Add to order'}</Button>
+                <Button onClick={() => setMode('none')}>Back</Button>
+              </div>
+              <p className="text-xs text-slate-500">Recorded as added by {staff?.name} ({staff?.is_salesman ? 'Salesman' : 'HQ'}). The order total and the dealer’s bill update automatically.</p>
+            </div>
+          )}
           {canEdit && o.status === 'backorder' && mode === 'none' && (
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
               <Button variant="primary" disabled={busy} onClick={() => update({ status: 'submitted' }, 'Released to the factory — back in New orders')}>Stock available · release to factory</Button>
@@ -268,7 +399,7 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
               {o.status === 'submitted' && <Button variant="primary" disabled={busy} onClick={() => update({ status: 'processing' }, 'Order moved to processing')}>Start processing</Button>}
               {(o.status === 'submitted' || o.status === 'processing') && <Button variant={o.status === 'processing' ? 'primary' : 'secondary'} onClick={() => setMode('dispatch')}>Dispatch…</Button>}
               {(o.status === 'submitted' || o.status === 'processing') && <Button onClick={startSplit}>Edit quantities · part fulfil…</Button>}
-              {o.status === 'dispatched' && <Button variant="primary" disabled={busy} onClick={() => update({ status: 'delivered' }, 'Marked delivered')}>Mark delivered</Button>}
+              {o.status === 'dispatched' && <Button onClick={() => { setDeliveryNote(''); setMode('deliver'); }}>Record delivery for dealer…</Button>}
               {can('orders', 'approve') && (o.status === 'submitted' || o.status === 'processing') && <Button variant="ghost" className="ml-auto text-bad" onClick={() => setMode('cancel')}>Cancel order…</Button>}
             </div>
           )}
@@ -290,6 +421,16 @@ function OrderDetail({ id, onClose, onChanged, onOpen }: { id: string; onClose: 
               </div>
             </form>
           )}
+          {mode === 'deliver' && (
+            <form onSubmit={submitDeliver} className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+              <Field label="How was delivery confirmed?" hint="Use only when the dealer cannot confirm in the app" className="min-w-64 flex-1">
+                <Input required minLength={5} autoFocus value={deliveryNote} onChange={(e) => setDeliveryNote(e.target.value)} placeholder="e.g. Dealer confirmed on phone call, 3:40 pm" />
+              </Field>
+              <Button type="submit" variant="primary" disabled={busy}>Record delivery</Button>
+              <Button type="button" onClick={() => setMode('none')}>Back</Button>
+            </form>
+          )}
+          {o.events && <History events={o.events} />}
           {mode === 'cancel' && (
             <form onSubmit={submitCancel} className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
               <Field label="Reason for cancelling" className="min-w-64 flex-1"><Input required minLength={3} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} /></Field>

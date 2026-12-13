@@ -29,7 +29,7 @@ adminAnalyticsRouter.get('/', requirePermission('analytics', 'view'), async (req
     WHERE s.status = 'valid' AND s.scanned_at >= ${start}`;
   const vol = (alias: string, qty: string) =>
     `COALESCE(SUM(CASE WHEN ${alias}.unit IN ('L', 'ML') THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS litres,
-     COALESCE(SUM(CASE WHEN ${alias}.unit = 'Kg' THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS kg`;
+     COALESCE(SUM(CASE WHEN ${alias}.unit IN ('Kg', 'GM') THEN ${alias}.pack_volume_litres * ${qty} END), 0) AS kg`;
 
   const [territory, trend, skus, gaps, topPainters, topDealers, batches, campaigns, totals] = await Promise.all([
     // Territory / state / city consumption from dispatched factory orders, with painter offtake (scans) alongside.

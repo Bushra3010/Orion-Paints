@@ -4,7 +4,10 @@ export interface Product {
   name: string;
   category: string;
   packSize: string;
-  unit: 'L' | 'Kg' | 'ML';
+  /** L, ML, Kg, GM, PCS, BOX or a custom unit. */
+  unit: string;
+  base?: string | null;
+  familyId?: string;
   packVolumeLitres: number;
   mrp: number;
   dealerPrice: number;
@@ -48,7 +51,7 @@ export const districtKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerC
 
 export interface Dealer {
   id: string; code: string; name: string; contactPerson: string; phone: string; email: string | null;
-  region: string; state: string; city: string; address: string | null; creditLimit: number; creditAvailable: number;
+  region: string; state: string; city: string; address: string | null; creditLimit: number; creditDays?: number; creditAvailable: number;
   status: 'active' | 'hold' | 'archived'; latitude: number | null; longitude: number | null; mappedPainters: number;
   /** District decides the salesman (salesmanOverride = picked by hand on Add/Edit Dealer). */
   district: string | null; salesmanId: string | null; salesmanName: string | null; salesmanOverride: boolean;
@@ -58,7 +61,12 @@ export interface Dealer {
   topProductGaps?: { sku: string; name: string; category: string }[];
 }
 
-export interface OrderLine { id: string; productId: string; sku: string; name: string; packSize: string; unit: string; packVolume: number; quantity: number; unitPrice: number; lineTotal: number; colorSwatch: string }
+export interface OrderLine {
+  id: string; productId: string; sku: string; name: string; base: string | null; packSize: string; unit: string; packVolume: number; quantity: number;
+  unitPrice: number; lineTotal: number; colorSwatch: string;
+  isAddition: boolean; addedByType: 'dealer' | 'salesman' | 'admin'; addedByName: string | null; addedAt: string; additionNote: string | null;
+}
+export interface OrderEvent { id: string; event: string; actorType: 'dealer' | 'salesman' | 'admin' | 'system'; actorName: string | null; details: Record<string, unknown> | null; createdAt: string }
 export interface FactoryOrder {
   id: string; orderNumber: string; dealerId: string; dealerName: string; dealerCode: string; dealerCity: string;
   subtotal: number; taxGst: number; freight: number; grandTotal: number; paymentTerms: string; deliveryAddress: string;
@@ -67,7 +75,41 @@ export interface FactoryOrder {
   cancelledAt: string | null; repeatOf: string | null; lineCount: number; items?: OrderLine[];
   releasedAt?: string | null; revisionNote?: string | null; backorderOf?: string | null; backorderOfNumber?: string | null;
   backorders?: { id: string; orderNumber: string; status: string; grandTotal: number }[] | null;
+  placedByType: 'dealer' | 'salesman' | 'admin'; placedByName: string | null; additionCount: number;
+  deliveryConfirmedAt: string | null; deliveryConfirmedVia: 'otp' | 'signature' | 'hq' | null; deliveryConfirmedByType: 'dealer' | 'admin' | null;
+  deliveryConfirmedByName: string | null; deliveryReceiverName: string | null; deliveryNote: string | null; deliverySignature?: string | null;
+  events?: OrderEvent[];
 }
+
+// ── Phase 7: products with bases, ordering catalogue, tasks, reminders ─────────
+
+export interface FamilyVariant {
+  id: string; sku: string; base: string | null; packSize: string; unit: string; packVolume: number; mrp: number; dealerPrice: number;
+  defaultCashValue: number; defaultPointsValue: number; eligibleLoyalty: boolean; active: boolean; used: boolean;
+}
+export interface ProductFamily {
+  id: string; code: string; name: string; category: string; baseApplicable: boolean; bases: string[]; colorSwatch: string;
+  description: string | null; active: boolean; variants: FamilyVariant[];
+}
+export interface CatalogFamily {
+  id: string; code: string; name: string; category: string; baseApplicable: boolean; bases: string[]; colorSwatch: string; description: string | null;
+  variants: { id: string; sku: string; base: string | null; packSize: string; unit: string; packVolume: number; mrp: number; dealerPrice: number }[];
+}
+
+export type TaskType = 'payment_collection' | 'dealer_meeting' | 'new_dealer' | 'payment_followup' | 'market_visit' | 'other';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+export const TASK_TYPE_LABEL: Record<TaskType, string> = {
+  payment_collection: 'Payment collection', dealer_meeting: 'Dealer meeting', new_dealer: 'New dealer appointment',
+  payment_followup: 'Pending payment follow-up', market_visit: 'Market visit', other: 'Other',
+};
+export interface SalesTask {
+  id: string; taskType: TaskType; title: string; assignedTo: string; assigneeName: string; dealerId: string | null; dealerName: string | null;
+  dealerCode: string | null; dealerCity: string | null; area: string | null; dueDate: string | null; instructions: string | null; status: TaskStatus;
+  source: 'manual' | 'reminder'; createdAt: string; updatedAt: string; completedAt: string | null; createdByName: string | null; overdue: boolean;
+  updateCount: number; lastUpdate: { note: string; status: string; authorName: string; createdAt: string } | null;
+  updates?: { id: string; status: string; note: string; authorName: string | null; createdAt: string }[];
+}
+export interface StaffNotification { id: string; kind: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string }
 
 export interface CnAction { action: string; label: string; blockedReason: string | null }
 export interface CreditNote {

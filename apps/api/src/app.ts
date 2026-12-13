@@ -27,6 +27,8 @@ import { dealerPaintersRouter } from './routes/dealerPainters.js';
 import { lifeStoreRouter } from './routes/lifeStore.js';
 import { painterRouter } from './routes/painter.js';
 import { adminSchemesRouter } from './routes/adminSchemes.js';
+import { adminRemindersRouter } from './routes/adminReminders.js';
+import { adminNotificationsRouter, adminTasksRouter } from './routes/adminTasks.js';
 import { dealerSchemesRouter, painterSchemesRouter, schemesPublicRouter } from './routes/schemes.js';
 
 export interface AppOptions {
@@ -87,6 +89,9 @@ export function createApp(opts: AppOptions = {}) {
   admin.use('/analytics', adminAnalyticsRouter);
   admin.use('/system', adminSystemRouter);
   admin.use('/schemes', adminSchemesRouter);
+  admin.use('/tasks', adminTasksRouter);
+  admin.use('/payment-reminders', adminRemindersRouter);
+  admin.use('/notifications', adminNotificationsRouter);
   app.use('/api/v1/admin', admin);
 
   const dealer = express.Router();

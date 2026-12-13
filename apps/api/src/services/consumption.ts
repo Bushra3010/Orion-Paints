@@ -64,8 +64,8 @@ function groupByDealer(rows: { dealer_id: string; product_id: string; unit: stri
 export function totals(rows: SkuRow[] = []): Volume & { turnover: number; packs: number } {
   const t = { litres: 0, kg: 0, turnover: 0, packs: 0 };
   for (const r of rows) {
-    if (r.unit === 'Kg') t.kg += r.volume;
-    else t.litres += r.volume;
+    if (r.unit === 'Kg' || r.unit === 'GM') t.kg += r.volume;
+    else if (r.unit === 'L' || r.unit === 'ML') t.litres += r.volume;
     t.turnover += r.turnover;
     t.packs += r.packs;
   }

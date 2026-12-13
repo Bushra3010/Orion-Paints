@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Badge, Button, Card, ErrorState, Spinner } from '@/components/ui';
 import type { DealerScheme } from '@/components/schemes';
 import { Icon, type IconName } from '@/components/icons';
-import { signOut, useApi } from '@/lib/api';
+import { api, signOut, useApi } from '@/lib/api';
 import { dateTime, inr, num } from '@/lib/format';
 
 interface Dashboard {
@@ -47,6 +47,36 @@ function SchemesCard() {
   );
 }
 
+interface Note { id: string; kind: string; title: string; body: string; link: string | null; readAt: string | null; createdAt: string }
+
+/** Payment reminders and order notices from Orion; unread ones stay on top until dismissed. */
+function NoticesCard() {
+  const { data, setData } = useApi<{ notifications: Note[]; unread: number }>('/dealer/notifications');
+  const unread = data?.notifications.filter((n) => !n.readAt).slice(0, 3) ?? [];
+  if (!unread.length) return null;
+  async function dismiss() {
+    await api('/dealer/notifications/read', { method: 'POST', body: { ids: unread.map((n) => n.id) } }).catch(() => undefined);
+    setData((d) => d && { ...d, unread: 0, notifications: d.notifications.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })) });
+  }
+  return (
+    <section className="rounded-3xl bg-rose-50 p-4 ring-1 ring-rose-200" aria-label="Notices from Orion">
+      <ul className="space-y-2.5">
+        {unread.map((n) => (
+          <li key={n.id}>
+            <div className="font-extrabold text-rose-900">{n.title}</div>
+            <div className="text-sm text-rose-900/85">{n.body}</div>
+            <div className="text-[11px] text-rose-900/60">{dateTime(n.createdAt)}</div>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex gap-2">
+        <Link href="/dealer/ledger" className="press inline-flex min-h-11 items-center rounded-xl bg-navy px-4 text-sm font-bold text-mango">View my bills</Link>
+        <Button variant="ghost" className="min-h-11 text-sm text-rose-900" onClick={dismiss}>Got it</Button>
+      </div>
+    </section>
+  );
+}
+
 function StatIcon({ name, tone }: { name: IconName; tone: string }) {
   return <span aria-hidden className={`grid h-9 w-9 place-items-center rounded-xl ${tone}`}><Icon name={name} className="h-5 w-5" /></span>;
 }
@@ -65,6 +95,8 @@ export default function DealerHome() {
         <span className="flex-1"><span className="block text-xl font-black">Scan a coupon</span><span className="block text-sm font-medium text-navy/80">Pay the painter cash, then scan the bucket QR</span></span>
         <Icon name="chevron" className="h-6 w-6" />
       </Link>
+
+      <NoticesCard />
 
       <SchemesCard />
 

@@ -4,7 +4,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 
 export type Module = 'dealers' | 'painters' | 'products' | 'qrBatches' | 'creditNotes' | 'orders' | 'lifeStore' | 'kawach'
-  | 'fraud' | 'analytics' | 'audit' | 'staff' | 'schemes';
+  | 'fraud' | 'analytics' | 'audit' | 'staff' | 'schemes' | 'tasks';
 export type Action = 'view' | 'edit' | 'approve' | 'export';
 export interface StaffUser {
   id: string;

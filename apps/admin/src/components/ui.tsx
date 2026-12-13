@@ -38,6 +38,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
 export const statusTone = (s: string): Tone =>
   ({ delivered: 'ok', approved: 'ok', cn_issued: 'ok', reconciled: 'ok', closed: 'neutral', exported_to_tally: 'info', under_verification: 'warn',
      draft: 'neutral', disputed: 'bad', submitted: 'warn', backorder: 'warn', processing: 'info', dispatched: 'info', cancelled: 'neutral',
+     in_progress: 'info', completed: 'ok', upcoming: 'info', due: 'warn', overdue: 'bad',
      active: 'ok', valid: 'ok', verified: 'ok', redeemed: 'info', paused: 'warn', pending: 'warn', hold: 'warn', blocked: 'bad', rejected: 'bad', archived: 'neutral', inactive: 'neutral' } as Record<string, Tone>)[s] ?? 'neutral';
 
 export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {

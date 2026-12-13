@@ -102,7 +102,7 @@ export default function NewBatchPage() {
                   }
                 }}>
                   <option value="">Choose a product…</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name} ({p.packSize})</option>)}
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.sku} — {p.name}{p.base ? ` · ${p.base}` : ''} ({p.packSize})</option>)}
                 </Select>
               </Field>
               {product && (

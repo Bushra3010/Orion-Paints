@@ -14,6 +14,7 @@ import { runWithPool } from './db.js';
 import { databaseStore, useBlobStore } from './lib/storage.js';
 import { autoPostCreditNotes } from './services/creditNotes.js';
 import { kawachSweep } from './services/kawach.js';
+import { runReminderSweep } from './services/reminders.js';
 
 interface R2ObjectBody { arrayBuffer(): Promise<ArrayBuffer> }
 interface R2Bucket {
@@ -71,6 +72,8 @@ export default {
         console.log(`Kawach sweep: ${r.expired} expired, ${r.renewed} renewed, ${r.skipped} skipped`);
         // In auto mode, yesterday's Party CNs post to the dealers' ledgers.
         console.log(`Party CNs auto-posted: ${await autoPostCreditNotes()}`);
+        // Payment reminders for bills falling due / overdue, and salesman follow-up tasks.
+        console.log(`Payment reminders: ${JSON.stringify(await runReminderSweep())}`);
       }).finally(() => p.end()),
     );
   },

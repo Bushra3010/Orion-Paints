@@ -20,7 +20,9 @@ const ORDER_STATUS: Record<DealerPendingOrder['status'], { label: string; tone: 
   processing: { label: 'Processing', tone: 'info' },
   dispatched: { label: 'Dispatched', tone: 'info' },
 };
-const OVERDUE_DAYS = 30;
+/** Fallback for statements without due dates: the standard 60 days of credit from the bill date. */
+const OVERDUE_DAYS = 60;
+const lateBy = (b: DealerBill) => b.overdueDays ?? b.ageDays - OVERDUE_DAYS;
 
 /** Balance as a ledger shows it: Dr = dealer owes Orion, Cr = advance with Orion. */
 const drCr = (v: number) => (Math.abs(v) < 0.005 ? rs(0) : `${rs(Math.abs(v))} ${v > 0 ? 'Dr' : 'Cr'}`);
@@ -35,7 +37,8 @@ export function Statement() {
 
   const usedPct = data.creditLimit > 0 ? Math.min(100, Math.max(0, (data.outstanding / data.creditLimit) * 100)) : 0;
   const entries = showAll ? data.entries : data.entries.slice(0, 25);
-  const overdue = data.openBills.filter((b) => b.ageDays > OVERDUE_DAYS);
+  const overdue = data.openBills.filter((b) => lateBy(b) > 0);
+  const creditDays = data.creditDays ?? OVERDUE_DAYS;
 
   return (
     <div className="space-y-4">
@@ -46,7 +49,7 @@ export function Statement() {
           <div className={`font-mono text-xl font-bold ${data.totalDue > 0 ? 'text-navy' : 'text-emerald-700'}`}>{rs(data.totalDue)}</div>
           <div className="text-[11px] text-slate-500">
             {data.openBills.length ? `${data.openBills.length} bill${data.openBills.length === 1 ? '' : 's'} open` : 'No bills due'}
-            {overdue.length > 0 && <span className="font-semibold text-bad"> · {overdue.length} over {OVERDUE_DAYS} days</span>}
+            {overdue.length > 0 && <span className="font-semibold text-bad"> · {overdue.length} past {creditDays}-day credit</span>}
           </div>
         </Card>
         <Card className="p-3">
@@ -167,18 +170,20 @@ export function Statement() {
 }
 
 function BillRow({ b }: { b: DealerBill }) {
-  const late = b.ageDays > OVERDUE_DAYS;
+  const late = lateBy(b) > 0;
+  const days = lateBy(b);
   return (
     <li className={`px-4 py-3 ${late ? 'bg-rose-50/60' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="font-mono font-semibold text-navy">{b.orderNumber}{b.kind === 'debit_note' && <span className="ml-1 font-sans"><Badge tone="info">Debit note</Badge></span>}</div>
           {Number(b.debitNotes) > 0 && <div className="text-[11px] text-sky-700">Includes debit note {inr(Number(b.debitNotes))}</div>}
-          <div className="text-xs text-slate-500">Billed {date(b.billDate)}</div>
+          <div className="text-xs text-slate-500">Billed {date(b.billDate)}{b.dueDate && <> · due by <b className={late ? 'text-bad' : 'text-navy'}>{date(b.dueDate)}</b></>}</div>
+          {b.billNote && <div className="mt-0.5 text-[11px] text-slate-600">Tally / challan: <span className="font-mono font-semibold">{b.billNote}</span></div>}
         </div>
         <div className="shrink-0 text-right">
           <div className={`font-mono font-bold ${late ? 'text-bad' : 'text-navy'}`}>{rs(b.due)}</div>
-          <Badge tone={late ? 'bad' : b.ageDays > 15 ? 'warn' : 'neutral'}>{b.ageDays} day{b.ageDays === 1 ? '' : 's'}{late ? ' · overdue' : ''}</Badge>
+          <Badge tone={late ? 'bad' : days > -7 ? 'warn' : 'neutral'}>{late ? `${days} day${days === 1 ? '' : 's'} overdue` : days === 0 ? 'due today' : `due in ${-days} day${days === -1 ? '' : 's'}`}</Badge>
         </div>
       </div>
       <div className="mt-1 flex gap-3 text-[11px] text-slate-500">

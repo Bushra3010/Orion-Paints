@@ -32,6 +32,8 @@ const dealerSchema = z.object({
   city: z.string().trim().min(2).max(80),
   address: z.string().trim().max(500).nullish(),
   creditLimit: z.number().nonnegative().max(1_000_000_000).multipleOf(0.01),
+  /** Days after the bill date a bill falls due (payment reminders). */
+  creditDays: z.number().int().min(0).max(365).optional(),
   latitude: z.number().min(-90).max(90).nullish(),
   longitude: z.number().min(-180).max(180).nullish(),
   /** Defaults to the city on create. The district decides the salesman unless one is picked by hand. */
@@ -42,12 +44,12 @@ const dealerSchema = z.object({
 
 const COLS: Record<string, string> = {
   code: 'code', name: 'name', contactPerson: 'contact_person', phone: 'phone', email: 'email', region: 'region',
-  state: 'state', city: 'city', address: 'address', creditLimit: 'credit_limit', latitude: 'latitude', longitude: 'longitude',
+  state: 'state', city: 'city', address: 'address', creditLimit: 'credit_limit', creditDays: 'credit_days', latitude: 'latitude', longitude: 'longitude',
   district: 'district',
 };
 
 const DEALER_SELECT = `SELECT d.id, d.code, d.name, d.contact_person AS "contactPerson", d.phone, d.email, d.region, d.state, d.city,
-  d.address, d.credit_limit AS "creditLimit", d.credit_available AS "creditAvailable", d.status, d.latitude, d.longitude,
+  d.address, d.credit_limit AS "creditLimit", d.credit_days AS "creditDays", d.credit_available AS "creditAvailable", d.status, d.latitude, d.longitude,
   d.created_at AS "createdAt", d.district, d.salesman_id AS "salesmanId", sm.name AS "salesmanName", d.salesman_override AS "salesmanOverride",
   (SELECT COUNT(*)::int FROM painters p WHERE p.mapped_dealer_id = d.id AND p.status <> 'archived') AS "mappedPainters"
   FROM dealers d LEFT JOIN internal_users sm ON sm.id = d.salesman_id`;
@@ -256,6 +258,35 @@ adminDealersRouter.get('/:id/ledger', requirePermission('dealers', 'view'), asyn
     ...bills,
     paymentModes: PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_MODE_LABEL[m] })),
   });
+});
+
+/**
+ * Bill notes: the physical Tally bill / government challan number written against an app bill, so the two can be
+ * matched. One note per bill (an order, or a stand-alone debit note); an empty note removes it.
+ */
+adminDealersRouter.put('/:id/bills/:billId/note', requirePermission('dealers', 'edit'), async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const billId = z.string().uuid().parse(req.params.billId);
+  const { note } = z.object({ note: z.string().trim().max(300) }).parse(req.body);
+  const bill = await pool.query(
+    `SELECT order_number AS no FROM factory_orders WHERE id = $1 AND dealer_id = $2
+     UNION ALL SELECT COALESCE(reference_no, 'DN') FROM dealer_ledger_entries WHERE id = $1 AND dealer_id = $2 AND entry_type = 'debit_note'`,
+    [billId, id],
+  );
+  if (!bill.rows[0]) throw new HttpError(404, 'not_found', 'Bill not found for this dealer');
+  const before = (await pool.query(`SELECT note FROM dealer_bill_notes WHERE bill_id = $1`, [billId])).rows[0]?.note ?? null;
+  if (note) {
+    await pool.query(
+      `INSERT INTO dealer_bill_notes (bill_id, dealer_id, note, updated_by) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (bill_id) DO UPDATE SET note = EXCLUDED.note, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+      [billId, id, note, req.admin!.id],
+    );
+  } else {
+    await pool.query(`DELETE FROM dealer_bill_notes WHERE bill_id = $1`, [billId]);
+  }
+  await auditFromReq(req, { action: 'bill.note', entityType: 'dealer_bill', entityId: billId,
+    metadata: { dealerId: id, bill: bill.rows[0].no, from: before, to: note || null } });
+  res.json({ billId, note: note || null });
 });
 
 /**

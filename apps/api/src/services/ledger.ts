@@ -91,17 +91,21 @@ export async function recomputeCredit(q: Queryable, dealerId: string): Promise<v
  * it) and every stand-alone debit note, with what was cleared and what is still due.
  */
 export async function billStatement(q: Queryable, dealerId: string) {
-  const [bills, onAccount] = await Promise.all([
+  const [bills, onAccount, terms] = await Promise.all([
     q.query(
       `SELECT COALESCE(b.order_id, b.debit_entry_id) AS id, CASE WHEN b.order_id IS NULL THEN 'debit_note' ELSE 'order' END AS kind,
               COALESCE(o.order_number, d.reference_no, 'DN') AS "orderNumber", b.bill_date AS "billDate", COALESCE(o.status::text, 'debit_note') AS status,
               b.amount, b.amount - b.due AS paid, b.due,
               COALESCE((SELECT SUM(x.amount) FROM dealer_ledger_entries x WHERE x.entry_type = 'debit_note' AND x.linked_order_id = o.id), 0) AS "debitNotes",
-              d.description AS note,
-              ((NOW() AT TIME ZONE $2)::date - (b.bill_date AT TIME ZONE $2)::date) AS "ageDays"
+              d.description AS note, bn.note AS "billNote", bn.updated_at AS "billNoteUpdatedAt",
+              ((NOW() AT TIME ZONE $2)::date - (b.bill_date AT TIME ZONE $2)::date) AS "ageDays",
+              ((b.bill_date AT TIME ZONE $2)::date + dl.credit_days)::text AS "dueDate",
+              ((NOW() AT TIME ZONE $2)::date - ((b.bill_date AT TIME ZONE $2)::date + dl.credit_days)) AS "overdueDays"
        FROM dealer_bill_items($1) b
+       JOIN dealers dl ON dl.id = $1
        LEFT JOIN factory_orders o ON o.id = b.order_id
        LEFT JOIN dealer_ledger_entries d ON d.id = b.debit_entry_id
+       LEFT JOIN dealer_bill_notes bn ON bn.bill_id = COALESCE(b.order_id, b.debit_entry_id)
        ORDER BY b.bill_date, b.order_id NULLS LAST, b.debit_entry_id`,
       [dealerId, config.timezone],
     ),
@@ -111,10 +115,15 @@ export async function billStatement(q: Queryable, dealerId: string) {
        WHERE e.dealer_id = $1 AND e.amount < 0 AND e.entry_type IN ('payment', 'credit_note', 'adjustment')`,
       [dealerId],
     ),
+    q.query(`SELECT credit_days FROM dealers WHERE id = $1`, [dealerId]),
   ]);
   const open = bills.rows.filter((b) => Number(b.due) > 0);
+  const overdue = open.filter((b) => b.overdueDays > 0);
   return {
     openBills: open,
+    creditDays: (terms.rows[0]?.credit_days as number | undefined) ?? 60,
+    overdueAmount: Math.round(overdue.reduce((s, b) => s + Number(b.due), 0) * 100) / 100,
+    nextDueDate: open.filter((b) => b.overdueDays <= 0).map((b) => b.dueDate as string).sort()[0] ?? null,
     settledBills: bills.rows.filter((b) => Number(b.due) <= 0).slice(-20).reverse(),
     totalDue: Math.round(open.reduce((s, b) => s + Number(b.due), 0) * 100) / 100,
     onAccount: Math.round(Number(onAccount.rows[0].v) * 100) / 100,

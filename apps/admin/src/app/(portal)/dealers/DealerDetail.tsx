@@ -14,9 +14,10 @@ interface SkuRow {
 }
 interface Gap { productId: string; sku: string; name: string; category: string; regionAdoptionPct: number; regionBuyers: number; regionDealers: number; regionVolume: number; unit: string }
 interface Consumption { monthLabel: string; yearLabel: string; skus: SkuRow[]; productGaps: Gap[] }
-interface Bill { id: string; kind?: 'order' | 'debit_note'; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number; debitNotes?: number; note?: string | null }
+interface Bill { id: string; kind?: 'order' | 'debit_note'; orderNumber: string; billDate: string; status: string; amount: number; paid: number; due: number; ageDays: number; debitNotes?: number; note?: string | null;
+  billNote?: string | null; billNoteUpdatedAt?: string | null; dueDate?: string; overdueDays?: number }
 interface Ledger {
-  creditLimit: number; creditAvailable: number; outstanding: number; totalDue: number; onAccount: number;
+  creditLimit: number; creditAvailable: number; outstanding: number; totalDue: number; onAccount: number; creditDays?: number; overdueAmount?: number;
   openBills: Bill[]; settledBills: Bill[]; paymentModes: { value: string; label: string }[];
   entries: {
     id: string; type: string; amount: number; referenceNo: string | null; description: string; createdAt: string; runningBalance: number;
@@ -125,11 +126,14 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
               <LedgerEntryForms dealerId={dealer.id} modes={ledger.paymentModes} openBills={ledger.openBills}
                 orderBills={[...ledger.openBills, ...ledger.settledBills].filter((b) => b.kind !== 'debit_note')} onDone={() => { loadLedger(); onChanged(); }} />
             )}
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Open bills · {formatINR(ledger.totalDue)} due</h4>
+            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Open bills · {formatINR(ledger.totalDue)} due{Number(ledger.overdueAmount) > 0 && <span className="text-bad"> · {formatINR(Number(ledger.overdueAmount))} overdue</span>}
+              {ledger.creditDays !== undefined && <span className="font-normal normal-case"> · {ledger.creditDays}-day credit</span>}
+            </h4>
             {ledger.openBills.length === 0 ? <p className="mb-4 text-xs text-slate-500">No dues — every bill is cleared.</p> : (
-              <div className="mb-4 max-h-48 overflow-y-auto">
+              <div className="mb-4 max-h-72 overflow-y-auto">
                 <table className="w-full text-xs">
-                  <thead className="sticky top-0 bg-slate-50"><tr><th className={th}>Bill</th><th className={th}>Date</th><th className={`${th} text-right`}>Amount</th><th className={`${th} text-right`}>Cleared</th><th className={`${th} text-right`}>Due</th><th className={`${th} text-right`}>Age</th></tr></thead>
+                  <thead className="sticky top-0 bg-slate-50"><tr><th className={th}>Bill</th><th className={th}>Date</th><th className={`${th} text-right`}>Amount</th><th className={`${th} text-right`}>Cleared</th><th className={`${th} text-right`}>Due</th><th className={th}>Due by</th><th className={th}>Notes · Tally bill / challan no.</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {ledger.openBills.map((b) => (
                       <tr key={b.id}>
@@ -142,7 +146,15 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
                         <td className={`${td} text-right font-mono`}>{formatINR(b.amount)}</td>
                         <td className={`${td} text-right font-mono text-emerald-700`}>{Number(b.paid) ? formatINR(b.paid) : '—'}</td>
                         <td className={`${td} text-right font-mono font-semibold`}>{formatINR(b.due)}</td>
-                        <td className={`${td} text-right`}><Badge tone={b.ageDays > 30 ? 'bad' : b.ageDays > 15 ? 'warn' : 'neutral'}>{`${b.ageDays} d`}</Badge></td>
+                        <td className={`${td} whitespace-nowrap`}>
+                          {b.dueDate ? formatDate(b.dueDate) : '—'}
+                          <div>{(b.overdueDays ?? 0) > 0
+                            ? <Badge tone="bad">{`${b.overdueDays} d overdue`}</Badge>
+                            : <Badge tone={b.ageDays > 45 ? 'warn' : 'neutral'}>{`${b.ageDays} d old`}</Badge>}</div>
+                        </td>
+                        <td className={`${td} min-w-48`}>
+                          <BillNote dealerId={dealer.id} bill={b} canEdit={can('dealers', 'edit')} onSaved={(note) => setLedger((l) => l && { ...l, openBills: l.openBills.map((x) => (x.id === b.id ? { ...x, billNote: note } : x)) })} />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -175,6 +187,42 @@ export function DealerDetail({ dealer, month, onClose, onChanged }: { dealer: De
         ))}
       </div>
     </Modal>
+  );
+}
+
+/** Physical Tally bill / government challan number kept against an app bill, editable in place. */
+function BillNote({ dealerId, bill, canEdit, onSaved }: { dealerId: string; bill: Bill; canEdit: boolean; onSaved: (note: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(bill.billNote ?? '');
+  const [busy, setBusy] = useState(false);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api<{ note: string | null }>(`/admin/dealers/${dealerId}/bills/${bill.id}/note`, { method: 'PUT', body: { note: value } });
+      onSaved(r.note);
+      setEditing(false);
+      toast(r.note ? `Note saved on ${bill.orderNumber}` : `Note removed from ${bill.orderNumber}`);
+    } catch (err) {
+      toast((err as Error).message, 'bad');
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (editing) {
+    return (
+      <form onSubmit={save} className="flex items-center gap-1">
+        <Input autoFocus maxLength={300} value={value} onChange={(e) => setValue(e.target.value)} placeholder="Tally bill no. / challan no." className="h-7 text-xs" aria-label={`Note for ${bill.orderNumber}`} />
+        <Button size="sm" variant="primary" type="submit" disabled={busy}>Save</Button>
+        <Button size="sm" type="button" onClick={() => { setValue(bill.billNote ?? ''); setEditing(false); }}>✕</Button>
+      </form>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1">
+      {bill.billNote ? <span className="font-mono text-[11px] text-navy">{bill.billNote}</span> : <span className="text-[11px] text-slate-400">—</span>}
+      {canEdit && <button type="button" onClick={() => setEditing(true)} className="rounded px-1.5 py-0.5 text-[11px] font-semibold text-orange-ink hover:bg-amber-50">{bill.billNote ? 'Edit' : '+ Add'}</button>}
+    </div>
   );
 }
 
