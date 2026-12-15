@@ -80,7 +80,14 @@ async function assertCanManage(granter: AdminUser, targetId: string) {
   return rows[0] as { approval_limit: number; permissions: Permissions; department: string };
 }
 
-const tempPassword = () => `Orion-${randomBytes(9).toString('base64url')}`;
+// Easy to read out and type: no look-alike characters (0/O, 1/I/l), always letters and digits, e.g. Orion-7KX9-MP4T.
+const TEMP_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const tempPassword = () => {
+  const b = randomBytes(8);
+  const s = Array.from(b, (x) => TEMP_CHARS[x % TEMP_CHARS.length]).join('');
+  const withDigit = /\d/.test(s) ? s : `${s.slice(0, 7)}${2 + (b[0] % 8)}`;
+  return `Orion-${withDigit.slice(0, 4)}-${withDigit.slice(4)}`;
+};
 
 const SELECT = `
   SELECT u.id, u.name, u.email, u.department, u.role_name AS "roleName", u.region, u.approval_limit AS "approvalLimit",
@@ -240,13 +247,20 @@ adminStaffRouter.post('/:id/reset-password', requirePermission('staff', 'edit'),
 export const changeOwnPassword = Router();
 changeOwnPassword.post('/', async (req, res) => {
   const { currentPassword, newPassword } = z.object({
-    currentPassword: z.string().min(1).max(200),
+    currentPassword: z.string().max(200).optional(),
     newPassword: z.string().min(10, 'Use at least 10 characters').max(200)
       .refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letters and at least one number'),
   }).parse(req.body);
-  if (currentPassword === newPassword) throw new HttpError(400, 'validation_error', 'newPassword: Choose a different password');
-  const { rows } = await pool.query(`SELECT password_hash FROM internal_users WHERE id = $1`, [req.admin!.id]);
-  if (!(await bcrypt.compare(currentPassword, rows[0].password_hash))) throw new HttpError(422, 'invalid_credentials', 'Current password is incorrect');
+  const { rows } = await pool.query(`SELECT password_hash, must_change_password FROM internal_users WHERE id = $1`, [req.admin!.id]);
+  const hash = rows[0].password_hash as string;
+  if (await bcrypt.compare(newPassword, hash)) throw new HttpError(400, 'validation_error', 'newPassword: Choose a different password');
+  // After an administrator set a temporary password, signing in with it is the proof: the forced change does not
+  // ask for it a second time (retyping 'Orion-…' was the usual cause of "Current password is incorrect").
+  if (!rows[0].must_change_password) {
+    const typed = currentPassword ?? '';
+    const ok = (await bcrypt.compare(typed, hash)) || (typed.trim() !== typed && (await bcrypt.compare(typed.trim(), hash)));
+    if (!ok) throw new HttpError(422, 'invalid_credentials', 'Current password is incorrect');
+  }
   await pool.query(`UPDATE internal_users SET password_hash = $2, must_change_password = FALSE, updated_at = NOW() WHERE id = $1`,
     [req.admin!.id, await bcrypt.hash(newPassword, 12)]);
   await auditFromReq(req, { action: 'staff.change_own_password', entityType: 'internal_user', entityId: req.admin!.id });

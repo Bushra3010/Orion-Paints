@@ -59,12 +59,19 @@ describe('staff & RBAC (Module 11)', () => {
     const tok = first.body.accessToken;
     expect((await as(tok).get('/api/v1/admin/credit-notes')).body.error.code).toBe('password_change_required');
     expect((await as(tok).get('/api/v1/admin/me')).status).toBe(200);
-    expect((await as(tok).post('/api/v1/admin/me/password', { currentPassword: 'wrong', newPassword: 'Another1234' })).status).toBe(422);
-    expect((await as(tok).post('/api/v1/admin/me/password', { currentPassword: created.body.temporaryPassword, newPassword: 'short1' })).status).toBe(400);
-    expect((await as(tok).post('/api/v1/admin/me/password', { currentPassword: created.body.temporaryPassword, newPassword: 'Ledger-2026-ok' })).status).toBe(200);
+    expect((await as(tok).post('/api/v1/admin/me/password', { newPassword: 'short1' })).status).toBe(400);
+    expect((await as(tok).post('/api/v1/admin/me/password', { newPassword: created.body.temporaryPassword })).status).toBe(400);
+    // Forced change after a temporary password: signing in with it was enough, it is not asked for again.
+    expect((await as(tok).post('/api/v1/admin/me/password', { newPassword: 'Ledger-2026-ok' })).status).toBe(200);
     expect((await as(tok).get('/api/v1/admin/credit-notes')).status).toBe(200);
     expect((await login(mail, created.body.temporaryPassword)).status).toBe(401);
-    expect((await login(mail, 'Ledger-2026-ok')).body.profile.mustChangePassword).toBe(false);
+    const again = await login(mail, 'Ledger-2026-ok');
+    expect(again.body.profile.mustChangePassword).toBe(false);
+    // A normal change still needs the current password (stray spaces around it are ignored).
+    const t2 = again.body.accessToken;
+    expect((await as(t2).post('/api/v1/admin/me/password', { newPassword: 'Another1234' })).status).toBe(422);
+    expect((await as(t2).post('/api/v1/admin/me/password', { currentPassword: 'wrong', newPassword: 'Another1234' })).status).toBe(422);
+    expect((await as(t2).post('/api/v1/admin/me/password', { currentPassword: ' Ledger-2026-ok ', newPassword: 'Another1234' })).status).toBe(200);
   });
 
   it('nobody can grant access or limits beyond their own, or manage a more senior admin', async () => {
@@ -93,7 +100,8 @@ describe('staff & RBAC (Module 11)', () => {
   it('disabling signs the person out; a password reset forces a new password', async () => {
     const s = await staffViaApi(admin.token, { name: 'Temp Ops', email: email(), department: 'Operations', permissions: { products: { view: true } } });
     const reset = await as(admin.token).post(`/api/v1/admin/staff/${s.id}/reset-password`);
-    expect(reset.body.temporaryPassword).toMatch(/^Orion-/);
+    expect(reset.body.temporaryPassword).toMatch(/^Orion-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(reset.body.temporaryPassword).toMatch(/\d/);
     const user = (await pool.query(`SELECT email FROM internal_users WHERE id = $1`, [s.id])).rows[0].email;
     expect((await login(user, s.password)).status).toBe(401);
     expect((await login(user, reset.body.temporaryPassword)).body.profile.mustChangePassword).toBe(true);
