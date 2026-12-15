@@ -134,14 +134,16 @@ describe('orders: placed by, add-ons, delivery confirmation', () => {
   it('adds products to the same order, recording who added them, and grows the bill', async () => {
     const before = (await pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [dA.id])).rows[0].credit_available;
     const byDealer = await as(dA.token).post(`/api/v1/dealer/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 3 }] });
-    expect({ s: byDealer.status, b: byDealer.body }).toMatchObject({ s: 201, b: { order: { grandTotal: 13950 } } });
+    expect(byDealer.status).toBe(404); // dealers cannot add to an existing order
+    const bySalesman = await as(sA.token).post(`/api/v1/admin/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 3 }] });
+    expect({ s: bySalesman.status, b: bySalesman.body }).toMatchObject({ s: 201, b: { order: { grandTotal: 13950 } } });
     const priced = await as(sA.token).post(`/api/v1/admin/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 1, unitPrice: 1 }] });
     expect(priced.status).toBe(403);
     const byAdmin = await as(admin.token).post(`/api/v1/admin/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 1, unitPrice: 1000 }], note: 'Free sample swap' });
     expect(byAdmin.status).toBe(201);
     const o = byAdmin.body.order;
     expect(o.grandTotal).toBe(14950);
-    expect(o.items.filter((i: { isAddition: boolean }) => i.isAddition).map((i: { addedByType: string }) => i.addedByType)).toEqual(['dealer', 'admin']);
+    expect(o.items.filter((i: { isAddition: boolean }) => i.isAddition).map((i: { addedByType: string }) => i.addedByType)).toEqual(['salesman', 'admin']);
     expect(o.events.map((e: { event: string }) => e.event)).toEqual(['placed', 'items_added', 'items_added']);
     const after = (await pool.query(`SELECT credit_available FROM dealers WHERE id = $1`, [dA.id])).rows[0].credit_available;
     expect(Number(before) - Number(after)).toBe(4750);
@@ -152,7 +154,7 @@ describe('orders: placed by, add-ons, delivery confirmation', () => {
     expect(early.status).toBe(409);
     const d = await as(admin.token).patch(`/api/v1/admin/orders/${orderId}`, { status: 'dispatched', dispatchDocket: 'LR-777' });
     expect(d.body.order.status).toBe('dispatched');
-    const late = await as(dA.token).post(`/api/v1/dealer/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 1 }] });
+    const late = await as(admin.token).post(`/api/v1/admin/orders/${orderId}/items`, { items: [{ productId: deep4(), quantity: 1 }] });
     expect(late.status).toBe(409);
     const noNote = await as(admin.token).patch(`/api/v1/admin/orders/${orderId}`, { status: 'delivered' });
     expect(noNote.status).toBe(400);

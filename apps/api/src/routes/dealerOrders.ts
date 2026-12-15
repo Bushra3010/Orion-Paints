@@ -8,7 +8,7 @@ import { autoPostCreditNotes, cnPeriodLabel } from '../services/creditNotes.js';
 import { billStatement, ledgerEntries } from '../services/ledger.js';
 import { orderCatalog } from '../services/catalog.js';
 import { confirmDelivery, sendDeliveryOtp, SIGNATURE_MAX } from '../services/delivery.js';
-import { addOrderItems, loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
+import { loadOrder, ORDER_SELECT, placeOrder, priceCart } from '../services/orders.js';
 
 /** Dealer app: direct factory ordering (PRD 4.2 #5) and the dealer coupon ledger (PRD 4.2 #4). */
 export const dealerOrdersRouter = Router();
@@ -52,14 +52,7 @@ dealerOrdersRouter.get('/orders/:id', async (req, res) => {
   res.json({ order: await loadOrder(z.string().uuid().parse(req.params.id), req.dealer!.id) });
 });
 
-/** Add more products to an order Orion has not dispatched yet. */
-dealerOrdersRouter.post('/orders/:id/items', async (req, res) => {
-  const id = z.string().uuid().parse(req.params.id);
-  const body = z.object({ items: cart, note: z.string().trim().max(300).optional() }).parse(req.body);
-  if (req.dealer!.status !== 'active') throw new HttpError(403, 'dealer_on_hold', 'Your dealer account is on hold. Orders cannot be changed.');
-  await withTransaction((c) => addOrderItems(c, id, body, { type: 'dealer', id: req.dealer!.id, name: req.dealer!.name }, req.ip ?? null));
-  res.status(201).json({ order: await loadOrder(id, req.dealer!.id) });
-});
+// Adding products to an existing order is HQ / salesman only (admin portal); dealers place a new order instead.
 
 /** Goods received: OTP to the registered mobile first (method "otp"), or confirm with a drawn signature. */
 dealerOrdersRouter.post('/orders/:id/delivery-otp', async (req, res) => {
@@ -79,15 +72,7 @@ dealerOrdersRouter.post('/orders/:id/confirm-delivery', async (req, res) => {
   res.json({ order: await loadOrder(id, req.dealer!.id) });
 });
 
-/** One-tap repeat: same products and quantities at today's prices, to the same address. */
-dealerOrdersRouter.post('/orders/:id/repeat', async (req, res) => {
-  const prev = await loadOrder(z.string().uuid().parse(req.params.id), req.dealer!.id);
-  const items = prev.items.map((i: { productId: string; quantity: number }) => ({ productId: i.productId, quantity: i.quantity }));
-  const id = await withTransaction((c) =>
-    placeOrder(c, req.dealer!.id, { items, deliveryAddress: prev.deliveryAddress, paymentTerms: prev.paymentTerms, repeatOf: prev.id }, req.ip ?? null),
-  );
-  res.status(201).json({ order: await loadOrder(id, req.dealer!.id) });
-});
+// No dealer "repeat order": one accidental tap would send a duplicate order to the factory for dispatch.
 
 dealerOrdersRouter.get('/coupon-ledger', async (req, res) => {
   await autoPostCreditNotes();

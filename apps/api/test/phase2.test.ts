@@ -95,15 +95,14 @@ describe('factory orders', () => {
     expect((await setOrder(o.id, { status: 'processing' }, viewer.token)).status).toBe(403);
   });
 
-  it('repeat order copies lines at current prices; held dealers and inactive SKUs are refused', async () => {
+  it('dealers cannot repeat an order; held dealers and inactive SKUs are refused', async () => {
     const dealer = await createDealer();
     const s = await loginByOtp(dealer.phone);
     const p2 = await createProduct(admin.token);
     const first = (await order(s.accessToken, [{ productId: p2.id, quantity: 2 }])).body.order;
     await api().patch(`/api/v1/admin/products/${p2.id}`).set(bearer(admin.token)).send({ dealerPrice: 8000 });
     const again = await api().post(`/api/v1/dealer/orders/${first.id}/repeat`).set(bearer(s.accessToken));
-    expect(again.status).toBe(201);
-    expect(again.body.order).toMatchObject({ subtotal: 16_000, repeatOf: first.id });
+    expect(again.status).toBe(404);
 
     await api().patch(`/api/v1/admin/products/${p2.id}`).set(bearer(admin.token)).send({ active: false });
     expect((await order(s.accessToken, [{ productId: p2.id, quantity: 1 }])).body.error.code).toBe('product_inactive');

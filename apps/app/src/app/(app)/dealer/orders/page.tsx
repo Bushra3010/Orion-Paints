@@ -28,7 +28,6 @@ const TONE: Record<string, 'warn' | 'info' | 'ok' | 'neutral'> = { backorder: 'w
 const STATUS: Record<string, string> = { backorder: 'pending stock', submitted: 'placed', processing: 'processing', dispatched: 'dispatched', delivered: 'received', cancelled: 'cancelled' };
 const WHO: Record<string, string> = { dealer: 'you', salesman: 'salesman', admin: 'Orion HQ' };
 const nice = (pack: string) => pack.replace(/ L$/, ' LTR').replace(/ Kg$/, ' KG');
-const OPEN_FOR_ADD = ['submitted', 'processing', 'backorder'];
 
 /** Direct factory ordering: Product → Base (if any) → Pack size → Add to order. Add more to an open order; confirm receipt. */
 export default function OrdersPage() {
@@ -38,7 +37,6 @@ export default function OrdersPage() {
   const orders = useApi<{ orders: Order[] }>('/dealer/orders');
   const [cart, setCart] = useState<Cart>({});
   const [review, setReview] = useState(false);
-  const [addTo, setAddTo] = useState<Order | null>(null);
   const [detail, setDetail] = useState<Order | null>(null);
   const [confirming, setConfirming] = useState<Order | null>(null);
 
@@ -52,23 +50,7 @@ export default function OrdersPage() {
   const packs = lines.reduce((a, [, q]) => a + q, 0);
   const setQty = (id: string, q: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(10_000, q)) }));
 
-  async function repeat(o: Order) {
-    try {
-      const r = await api<{ order: Order }>(`/dealer/orders/${o.id}/repeat`, { method: 'POST' });
-      toast(`Repeat order ${r.order.orderNumber} placed · ${inr(r.order.grandTotal)}`);
-      orders.reload();
-      catalog.reload();
-    } catch (e) {
-      toast((e as Error).message, 'bad');
-    }
-  }
-  function startAdd(o: Order) {
-    setDetail(null);
-    setCart({});
-    setAddTo(o);
-    setTab('catalog');
-  }
-  const done = () => { setReview(false); setCart({}); setAddTo(null); orders.reload(); catalog.reload(); setTab('orders'); };
+  const done = () => { setReview(false); setCart({}); orders.reload(); catalog.reload(); setTab('orders'); };
 
   return (
     <div className="space-y-3 p-4">
@@ -76,7 +58,7 @@ export default function OrdersPage() {
       <div role="tablist" className="grid grid-cols-2 rounded-2xl bg-white p-1 shadow-card ring-1 ring-black/5">
         {(['catalog', 'orders'] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-11 rounded-xl text-sm font-bold transition-colors ${tab === t ? 'bg-navy text-mango shadow' : 'text-slate-600'}`}>
-            {t === 'catalog' ? (addTo ? 'Add products' : 'Order') : `My orders${orders.data ? ` (${orders.data.orders.length})` : ''}`}
+            {t === 'catalog' ? 'Order' : `My orders${orders.data ? ` (${orders.data.orders.length})` : ''}`}
           </button>
         ))}
       </div>
@@ -84,19 +66,12 @@ export default function OrdersPage() {
       {tab === 'catalog' ? (
         catalog.error ? <ErrorState error={catalog.error} onRetry={catalog.reload} /> : !catalog.data ? <Spinner /> : (
           <>
-            {addTo ? (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200">
-                <span>Adding products to <b className="font-mono">{addTo.orderNumber}</b></span>
-                <button onClick={() => { setAddTo(null); setCart({}); }} className="min-h-10 rounded-lg px-2 font-bold underline">Cancel</button>
-              </div>
-            ) : (
-              <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200 shadow-card">Credit available: <b className="font-mono">{inr(catalog.data.creditAvailable)}</b></p>
-            )}
+            <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200 shadow-card">Credit available: <b className="font-mono">{inr(catalog.data.creditAvailable)}</b></p>
             <OrderBuilder families={catalog.data.families} cart={cart}
               onAdd={(id, q) => { setQty(id, (cart[id] ?? 0) + q); const x = variants.get(id)!; toast(`Added ${q} × ${x.f.name}${x.v.base ? ` ${x.v.base}` : ''} ${nice(x.v.packSize)}`); }} />
             {lines.length > 0 && (
               <section aria-label="Items in this order">
-                <h2 className="mb-2 mt-1 text-sm font-bold uppercase tracking-wide text-slate-500">{addTo ? 'Adding to the order' : 'In this order'} ({lines.length})</h2>
+                <h2 className="mb-2 mt-1 text-sm font-bold uppercase tracking-wide text-slate-500">In this order ({lines.length})</h2>
                 <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-card ring-1 ring-slate-200">
                   {lines.map(([id, q]) => {
                     const x = variants.get(id)!;
@@ -118,7 +93,7 @@ export default function OrdersPage() {
             {lines.length > 0 && (
               <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-lg px-4">
                 <Button block className="shadow-xl" disabled={dealer?.status === 'hold'} onClick={() => setReview(true)}>
-                  {addTo ? `Review additions` : 'Review order'} · {packs} pack{packs === 1 ? '' : 's'} · {inr(subtotal)}
+                  Review order · {packs} pack{packs === 1 ? '' : 's'} · {inr(subtotal)}
                 </Button>
               </div>
             )}
@@ -158,8 +133,6 @@ export default function OrdersPage() {
                   <Button block className="mt-3" onClick={() => setConfirming(o)}>✓ Order received — confirm delivery</Button>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {OPEN_FOR_ADD.includes(o.status) && <Button variant="outline" className="min-h-10 text-sm" disabled={dealer?.status === 'hold'} onClick={() => startAdd(o)}>+ Add products</Button>}
-                  {o.status !== 'cancelled' && o.status !== 'backorder' && <Button variant="outline" className="min-h-10 text-sm" disabled={dealer?.status === 'hold'} onClick={() => repeat(o)}>↻ Repeat order</Button>}
                   <Button variant="ghost" className="min-h-10 text-sm" onClick={() => setDetail(o)}>Details</Button>
                 </div>
               </Card>
@@ -169,10 +142,10 @@ export default function OrdersPage() {
       )}
 
       {catalog.data && (
-        <ReviewSheet open={review} onClose={() => setReview(false)} lines={lines} variants={variants} addTo={addTo}
-          onQty={setQty} onPlaced={(o, added) => { toast(added ? `Added to ${o.orderNumber} · new total ${inr(o.grandTotal)}` : `Order ${o.orderNumber} placed · ${inr(o.grandTotal)}`); done(); }} />
+        <ReviewSheet open={review} onClose={() => setReview(false)} lines={lines} variants={variants}
+          onQty={setQty} onPlaced={(o) => { toast(`Order ${o.orderNumber} placed · ${inr(o.grandTotal)}`); done(); }} />
       )}
-      {detail && <OrderSheet orderId={detail.id} onClose={() => setDetail(null)} onAdd={startAdd} onConfirm={(o) => { setDetail(null); setConfirming(o); }} />}
+      {detail && <OrderSheet orderId={detail.id} onClose={() => setDetail(null)} onConfirm={(o) => { setDetail(null); setConfirming(o); }} />}
       {confirming && <ConfirmDelivery order={confirming} onClose={() => setConfirming(null)} onDone={() => { setConfirming(null); orders.reload(); toast('Thank you — delivery confirmed'); }} />}
     </div>
   );
@@ -262,13 +235,12 @@ function OrderBuilder({ families, cart, onAdd }: { families: Family[]; cart: Car
   );
 }
 
-function ReviewSheet({ open, onClose, lines, variants, addTo, onQty, onPlaced }: {
-  open: boolean; onClose: () => void; lines: [string, number][]; variants: Map<string, { v: Variant; f: Family }>; addTo: Order | null;
-  onQty: (id: string, q: number) => void; onPlaced: (o: Order, added: boolean) => void;
+function ReviewSheet({ open, onClose, lines, variants, onQty, onPlaced }: {
+  open: boolean; onClose: () => void; lines: [string, number][]; variants: Map<string, { v: Variant; f: Family }>;
+  onQty: (id: string, q: number) => void; onPlaced: (o: Order) => void;
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [address, setAddress] = useState('');
-  const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const items = lines.map(([productId, quantity]) => ({ productId, quantity }));
@@ -281,7 +253,7 @@ function ReviewSheet({ open, onClose, lines, variants, addTo, onQty, onPlaced }:
       .then((q) => { setQuote(q); setError(''); }).catch((e) => setError(e.message));
   }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!open || address || addTo) return;
+    if (!open || address) return;
     // Default to the address of the last order.
     api<{ orders: Order[] }>('/dealer/orders').then((r) => { if (r.orders[0]) setAddress(r.orders[0].deliveryAddress); }).catch(() => undefined);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -290,22 +262,20 @@ function ReviewSheet({ open, onClose, lines, variants, addTo, onQty, onPlaced }:
     setBusy(true);
     setError('');
     try {
-      const r = addTo
-        ? await api<{ order: Order }>(`/dealer/orders/${addTo.id}/items`, { method: 'POST', body: { items, note: note.trim() || undefined } })
-        : await api<{ order: Order }>('/dealer/orders', { method: 'POST', body: { items, deliveryAddress: address } });
-      onPlaced(r.order, Boolean(addTo));
+      const r = await api<{ order: Order }>('/dealer/orders', { method: 'POST', body: { items, deliveryAddress: address } });
+      onPlaced(r.order);
     } catch (e) {
       const ae = e as ApiError;
-      setError(ae.code === 'validation_error' && !addTo ? 'Enter the full delivery address (at least 10 characters).' : ae.message);
+      setError(ae.code === 'validation_error' ? 'Enter the full delivery address (at least 10 characters).' : ae.message);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={addTo ? `Add to ${addTo.orderNumber}` : 'Review factory order'}
-      footer={<Button block disabled={busy || !items.length || !quote?.withinCredit || (!addTo && address.trim().length < 10)} onClick={place}>
-        {busy ? 'Saving…' : addTo ? `Add to order · ${quote ? inr(quote.grandTotal) : ''}` : `Place order · ${quote ? inr(quote.grandTotal) : ''}`}
+    <Sheet open={open} onClose={onClose} title="Review factory order"
+      footer={<Button block disabled={busy || !items.length || !quote?.withinCredit || address.trim().length < 10} onClick={place}>
+        {busy ? 'Saving…' : `Place order · ${quote ? inr(quote.grandTotal) : ''}`}
       </Button>}>
       <div className="space-y-4">
         <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
@@ -331,16 +301,14 @@ function ReviewSheet({ open, onClose, lines, variants, addTo, onQty, onPlaced }:
         </ul>
         {!items.length ? <p className="text-center text-sm text-slate-500">Nothing in the order.</p> : !quote ? <Spinner /> : (
           <dl className="space-y-1 rounded-2xl bg-slate-50 p-4 font-mono text-sm">
-            <div className="flex justify-between text-base font-bold text-navy"><dt className="font-sans">{addTo ? 'Added value' : 'Order total'}</dt><dd>{inr(quote.grandTotal)}</dd></div>
+            <div className="flex justify-between text-base font-bold text-navy"><dt className="font-sans">Order total</dt><dd>{inr(quote.grandTotal)}</dd></div>
             <div className={`flex justify-between pt-1 ${quote.withinCredit ? 'text-emerald-700' : 'text-bad'}`}>
               <dt className="font-sans font-semibold">{quote.withinCredit ? 'Credit available' : 'Over credit available'}</dt><dd>{inr(quote.creditAvailable)}</dd>
             </div>
           </dl>
         )}
         {quote && !quote.withinCredit && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">This is {inr(quote.grandTotal - quote.creditAvailable)} over your available credit. Reduce quantities or clear outstanding dues with Orion.</p>}
-        {addTo
-          ? <Field label="Note for Orion (optional)"><Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Please send with the same dispatch" /></Field>
-          : <Field label="Delivery address"><Input required minLength={10} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Shop / godown address with PIN" /></Field>}
+        <Field label="Delivery address"><Input required minLength={10} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Shop / godown address with PIN" /></Field>
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
         <p className="text-xs text-slate-500">{num(packCount)} pack{packCount === 1 ? '' : 's'}. Prices are dealer prices at the time of ordering.</p>
       </div>
@@ -348,7 +316,7 @@ function ReviewSheet({ open, onClose, lines, variants, addTo, onQty, onPlaced }:
   );
 }
 
-function OrderSheet({ orderId, onClose, onAdd, onConfirm }: { orderId: string; onClose: () => void; onAdd: (o: Order) => void; onConfirm: (o: Order) => void }) {
+function OrderSheet({ orderId, onClose, onConfirm }: { orderId: string; onClose: () => void; onConfirm: (o: Order) => void }) {
   const { data, error } = useApi<{ order: Order }>(`/dealer/orders/${orderId}`);
   const o = data?.order;
   const original = o?.items?.filter((i) => !i.isAddition) ?? [];
@@ -365,9 +333,7 @@ function OrderSheet({ orderId, onClose, onAdd, onConfirm }: { orderId: string; o
   );
   return (
     <Sheet open onClose={onClose} title={o ? o.orderNumber : 'Order'}
-      footer={o && (o.status === 'dispatched'
-        ? <Button block onClick={() => onConfirm(o)}>✓ Order received — confirm delivery</Button>
-        : OPEN_FOR_ADD.includes(o.status) ? <Button block variant="outline" onClick={() => onAdd(o)}>+ Add products to this order</Button> : undefined)}>
+      footer={o?.status === 'dispatched' ? <Button block onClick={() => onConfirm(o)}>✓ Order received — confirm delivery</Button> : undefined}>
       {error ? <ErrorState error={error} /> : !o ? <Spinner /> : (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2">
