@@ -37,31 +37,19 @@ export default function OrdersPage() {
   const catalog = useApi<Catalog>('/dealer/catalog');
   const orders = useApi<{ orders: Order[] }>('/dealer/orders');
   const [cart, setCart] = useState<Cart>({});
-  const [family, setFamily] = useState<Family | null>(null);
   const [review, setReview] = useState(false);
   const [addTo, setAddTo] = useState<Order | null>(null);
   const [detail, setDetail] = useState<Order | null>(null);
   const [confirming, setConfirming] = useState<Order | null>(null);
-  const [search, setSearch] = useState('');
 
   const variants = useMemo(() => {
     const m = new Map<string, { v: Variant; f: Family }>();
     for (const f of catalog.data?.families ?? []) for (const v of f.variants) m.set(v.id, { v, f });
     return m;
   }, [catalog.data]);
-  const byCategory = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    const m = new Map<string, Family[]>();
-    for (const f of catalog.data?.families ?? []) {
-      if (s && !`${f.name} ${f.category} ${f.bases.join(' ')}`.toLowerCase().includes(s)) continue;
-      m.set(f.category, [...(m.get(f.category) ?? []), f]);
-    }
-    return [...m.entries()];
-  }, [catalog.data, search]);
   const lines = Object.entries(cart).filter(([id, q]) => q > 0 && variants.has(id));
   const subtotal = lines.reduce((a, [id, q]) => a + (variants.get(id)?.v.dealerPrice ?? 0) * q, 0);
   const packs = lines.reduce((a, [, q]) => a + q, 0);
-  const inFamily = (f: Family) => f.variants.reduce((a, v) => a + (cart[v.id] ?? 0), 0);
   const setQty = (id: string, q: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(10_000, q)) }));
 
   async function repeat(o: Order) {
@@ -104,35 +92,29 @@ export default function OrdersPage() {
             ) : (
               <p className="rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-slate-200 shadow-card">Credit available: <b className="font-mono">{inr(catalog.data.creditAvailable)}</b></p>
             )}
-            <Input placeholder="Search product or base…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search products" />
-            {byCategory.length === 0 && <p className="py-8 text-center text-slate-500">No products match.</p>}
-            {byCategory.map(([cat, items]) => (
-              <section key={cat}>
-                <h2 className="mb-2 mt-3 text-sm font-bold uppercase tracking-wide text-slate-500">{cat}</h2>
-                <ul className="space-y-2">
-                  {items.map((f) => {
-                    const n = inFamily(f);
-                    const prices = f.variants.map((v) => v.dealerPrice);
+            <OrderBuilder families={catalog.data.families} cart={cart}
+              onAdd={(id, q) => { setQty(id, (cart[id] ?? 0) + q); const x = variants.get(id)!; toast(`Added ${q} × ${x.f.name}${x.v.base ? ` ${x.v.base}` : ''} ${nice(x.v.packSize)}`); }} />
+            {lines.length > 0 && (
+              <section aria-label="Items in this order">
+                <h2 className="mb-2 mt-1 text-sm font-bold uppercase tracking-wide text-slate-500">{addTo ? 'Adding to the order' : 'In this order'} ({lines.length})</h2>
+                <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-card ring-1 ring-slate-200">
+                  {lines.map(([id, q]) => {
+                    const x = variants.get(id)!;
                     return (
-                      <li key={f.id}>
-                        <button onClick={() => setFamily(f)} className="press flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-slate-200 shadow-card">
-                          <span aria-hidden className="h-11 w-2 shrink-0 rounded-full" style={{ background: f.colorSwatch }} />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate font-semibold text-navy">{f.name}</span>
-                            <span className="block text-xs text-slate-500">
-                              {f.baseApplicable ? `${f.bases.length} base${f.bases.length === 1 ? '' : 's'} · ` : ''}
-                              {[...new Set(f.variants.map((v) => nice(v.packSize)))].join(' · ')}
-                            </span>
-                            <span className="block text-xs font-semibold text-navy">from <span className="font-mono">{inr(Math.min(...prices))}</span></span>
-                          </span>
-                          {n > 0 ? <span className="rounded-full bg-navy px-2.5 py-1 font-mono text-xs font-bold text-mango">{n} in order</span> : <span className="text-xl text-slate-300" aria-hidden>›</span>}
-                        </button>
+                      <li key={id} className="flex items-center gap-2 px-3 py-2.5 text-sm">
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold leading-snug text-navy">{x.f.name}</span>
+                          <span className="block text-xs text-slate-500">{x.v.base ? `${x.v.base} · ` : ''}{nice(x.v.packSize)} · {inr(x.v.dealerPrice)}</span>
+                        </span>
+                        <Stepper value={q} min={0} onChange={(n) => setQty(id, n)} small />
+                        <span className="w-20 text-right font-mono text-xs font-bold">{inr(q * x.v.dealerPrice)}</span>
                       </li>
                     );
                   })}
                 </ul>
+                <div className="h-16" aria-hidden />
               </section>
-            ))}
+            )}
             {lines.length > 0 && (
               <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-lg px-4">
                 <Button block className="shadow-xl" disabled={dealer?.status === 'hold'} onClick={() => setReview(true)}>
@@ -186,10 +168,6 @@ export default function OrdersPage() {
         </ul>
       )}
 
-      {family && (
-        <ProductSheet family={family} cart={cart} onClose={() => setFamily(null)}
-          onAdd={(id, q) => { setQty(id, (cart[id] ?? 0) + q); toast(`Added ${q} × ${nice(variants.get(id)!.v.packSize)}`); }} />
-      )}
       {catalog.data && (
         <ReviewSheet open={review} onClose={() => setReview(false)} lines={lines} variants={variants} addTo={addTo}
           onQty={setQty} onPlaced={(o, added) => { toast(added ? `Added to ${o.orderNumber} · new total ${inr(o.grandTotal)}` : `Order ${o.orderNumber} placed · ${inr(o.grandTotal)}`); done(); }} />
@@ -200,61 +178,87 @@ export default function OrdersPage() {
   );
 }
 
-/** Step 2 and 3: base (only when the product has bases), then pack size and quantity. */
-function ProductSheet({ family, cart, onClose, onAdd }: { family: Family; cart: Cart; onClose: () => void; onAdd: (variantId: string, qty: number) => void }) {
-  const [base, setBase] = useState<string | null>(family.baseApplicable ? (family.bases.length === 1 ? family.bases[0] : null) : null);
-  const packs = family.variants.filter((v) => !family.baseApplicable || v.base === base);
-  const [variantId, setVariantId] = useState<string | null>(packs.length === 1 ? packs[0].id : null);
+/** Quantity stepper: − value +. */
+function Stepper({ value, onChange, min = 1, small }: { value: number; onChange: (n: number) => void; min?: number; small?: boolean }) {
+  const h = small ? 'h-9 w-9 text-lg' : 'h-12 w-12 text-2xl';
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-xl bg-white ring-2 ring-slate-200">
+      <button type="button" aria-label="Less" onClick={() => onChange(Math.max(min, value - 1))} className={`grid place-items-center font-bold text-navy ${h}`}>−</button>
+      <input aria-label="Quantity" inputMode="numeric" value={value}
+        onChange={(e) => onChange(Math.max(min, Math.min(10_000, Number(e.target.value.replace(/\D/g, '')) || min)))}
+        className={`${small ? 'w-8 text-sm' : 'w-12 text-lg'} bg-transparent text-center font-mono font-bold outline-none`} />
+      <button type="button" aria-label="More" onClick={() => onChange(Math.min(10_000, value + 1))} className={`grid place-items-center font-bold text-navy ${h}`}>+</button>
+    </span>
+  );
+}
+
+const selectCls = 'h-12 w-full min-w-0 appearance-none rounded-xl border-2 border-slate-200 bg-white bg-[length:12px] bg-[right_0.75rem_center] bg-no-repeat pl-3 pr-8 text-sm font-semibold text-navy focus:border-amber-brand focus:outline-none disabled:bg-slate-50 disabled:text-slate-400';
+const chevron = { backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%230B0B0F' stroke-width='2'/%3E%3C/svg%3E\")" };
+
+/** Order entry as three dropdowns — Product ▼ · Base ▼ · Pack size ▼ — then − qty + and Add. The base dropdown
+ * only lists bases for products that have them; pack sizes are only those offered for the chosen base. */
+function OrderBuilder({ families, cart, onAdd }: { families: Family[]; cart: Cart; onAdd: (variantId: string, qty: number) => void }) {
+  const [familyId, setFamilyId] = useState('');
+  const [base, setBase] = useState('');
+  const [variantId, setVariantId] = useState('');
   const [qty, setQty] = useState(1);
+  const family = families.find((f) => f.id === familyId);
+  const packs = family ? family.variants.filter((v) => !family.baseApplicable || v.base === base) : [];
   const v = packs.find((x) => x.id === variantId);
-  const step = family.baseApplicable ? 3 : 2;
+  const categories = [...new Set(families.map((f) => f.category))];
+
+  function pickFamily(id: string) {
+    const f = families.find((x) => x.id === id);
+    setFamilyId(id);
+    const b = f?.baseApplicable && f.bases.length === 1 ? f.bases[0] : '';
+    setBase(b);
+    const list = f ? f.variants.filter((x) => !f.baseApplicable || x.base === b) : [];
+    setVariantId(list.length === 1 && (!f?.baseApplicable || b) ? list[0].id : '');
+    setQty(1);
+  }
+  function pickBase(b: string) {
+    setBase(b);
+    const list = family?.variants.filter((x) => x.base === b) ?? [];
+    setVariantId(list.length === 1 ? list[0].id : '');
+  }
 
   return (
-    <Sheet open onClose={onClose} title={family.name}
-      footer={<Button block disabled={!v} onClick={() => { onAdd(v!.id, qty); setQty(1); if (family.baseApplicable) setVariantId(null); else onClose(); }}>
-        {v ? `Add to order · ${qty} × ${nice(v.packSize)} · ${inr(v.dealerPrice * qty)}` : family.baseApplicable && !base ? 'Select a base' : 'Select a pack size'}
-      </Button>}>
-      <div className="space-y-5">
-        {family.description && <p className="text-sm text-slate-600">{family.description}</p>}
-        {family.baseApplicable && (
-          <section>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">2 · Select base</h3>
-            <div className="flex flex-wrap gap-2">
-              {family.bases.map((b) => (
-                <button key={b} onClick={() => { setBase(b); const l = family.variants.filter((x) => x.base === b); setVariantId(l.length === 1 ? l[0].id : null); }} aria-pressed={base === b}
-                  className={`min-h-11 rounded-2xl px-4 text-sm font-bold ring-2 transition-colors ${base === b ? 'bg-navy text-mango ring-navy' : 'bg-white text-navy ring-slate-200'}`}>{b}</button>
-              ))}
-            </div>
-          </section>
-        )}
-        {(!family.baseApplicable || base) && (
-          <section>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">{step} · Select pack size</h3>
-            <div className="grid grid-cols-2 gap-2">
-              {packs.map((p) => (
-                <button key={p.id} onClick={() => setVariantId(p.id)} aria-pressed={variantId === p.id}
-                  className={`rounded-2xl p-3 text-left ring-2 transition-colors ${variantId === p.id ? 'bg-navy text-white ring-navy' : 'bg-white text-navy ring-slate-200'}`}>
-                  <span className="block text-lg font-black">{nice(p.packSize)}</span>
-                  <span className={`block font-mono text-sm font-bold ${variantId === p.id ? 'text-mango' : ''}`}>{inr(p.dealerPrice)}</span>
-                  <span className={`block text-xs ${variantId === p.id ? 'text-white/70' : 'text-slate-500'}`}>MRP {inr(p.mrp)}{cart[p.id] ? ` · ${cart[p.id]} in order` : ''}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-        {v && (
-          <section>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Quantity (packs)</h3>
-            <span className="inline-flex items-center rounded-2xl ring-2 ring-slate-200">
-              <button aria-label="Less" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-12 w-12 place-items-center text-2xl font-bold text-navy">−</button>
-              <input aria-label="Quantity" inputMode="numeric" value={qty} onChange={(e) => setQty(Math.max(1, Math.min(10_000, Number(e.target.value.replace(/\D/g, '')) || 1)))}
-                className="w-16 bg-transparent text-center font-mono text-lg font-bold outline-none" />
-              <button aria-label="More" onClick={() => setQty((q) => Math.min(10_000, q + 1))} className="grid h-12 w-12 place-items-center text-2xl font-bold text-navy">+</button>
-            </span>
-          </section>
-        )}
+    <section aria-label="Add a product" className="space-y-2.5 rounded-2xl bg-white p-3 shadow-card ring-1 ring-slate-200">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_1fr]">
+        <label className="col-span-2 sm:col-span-1">
+          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Product</span>
+          <select value={familyId} onChange={(e) => pickFamily(e.target.value)} className={selectCls} style={chevron}>
+            <option value="">Select product</option>
+            {categories.map((c) => (
+              <optgroup key={c} label={c}>
+                {families.filter((f) => f.category === c).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Base</span>
+          <select value={base} onChange={(e) => pickBase(e.target.value)} disabled={!family?.baseApplicable} className={selectCls} style={chevron}>
+            <option value="">{!family ? 'Base' : family.baseApplicable ? 'Select base' : 'No base'}</option>
+            {family?.baseApplicable && family.bases.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
+        <label>
+          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Pack size</span>
+          <select value={variantId} onChange={(e) => setVariantId(e.target.value)} disabled={!family || (family.baseApplicable && !base)} className={selectCls} style={chevron}>
+            <option value="">Pack size</option>
+            {packs.map((p) => <option key={p.id} value={p.id}>{nice(p.packSize)} · {inr(p.dealerPrice)}</option>)}
+          </select>
+        </label>
       </div>
-    </Sheet>
+      <div className="flex items-center gap-2">
+        <Stepper value={qty} onChange={setQty} />
+        <Button className="min-h-12 flex-1" disabled={!v} onClick={() => { onAdd(v!.id, qty); setVariantId(packs.length === 1 ? v!.id : ''); setQty(1); }}>
+          {v ? `Add · ${inr(v.dealerPrice * qty)}` : 'Add to order'}
+        </Button>
+      </div>
+      {v && <p className="text-xs text-slate-500">MRP {inr(v.mrp)} · dealer price {inr(v.dealerPrice)} per pack{cart[v.id] ? ` · ${cart[v.id]} already in this order` : ''}</p>}
+    </section>
   );
 }
 
