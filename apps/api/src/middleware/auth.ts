@@ -174,6 +174,14 @@ export function regionGuard(sql: string) {
 /** Same guard, named for routes that only check the salesman mapping. */
 export const scopeGuard = regionGuard;
 
+/**
+ * Super Admin: the role name plus every permission, All India. The name alone is not enough because it is free text on
+ * the staff form; nobody can grant permissions they do not hold, so only someone with full access can create one.
+ */
+export const isSuperAdmin = (admin: AdminUser): boolean =>
+  admin.role_name === 'Super Admin' && !admin.is_salesman && regionScope(admin) === null
+  && MODULES.every((m) => ACTIONS.every((a) => admin.permissions?.[m]?.[a] === true));
+
 export function fullPermissions(): Permissions {
   return Object.fromEntries(MODULES.map((m) => [m, Object.fromEntries(ACTIONS.map((a) => [a, true]))]));
 }

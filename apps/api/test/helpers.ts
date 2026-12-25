@@ -13,12 +13,13 @@ const next = () => String(++seq).padStart(4, '0');
 const run = randomUUID().slice(0, 6).toUpperCase();
 const TEST_PASSWORD = `pw-${randomUUID()}`;
 
-export async function createAdmin(permissions: Permissions = fullPermissions(), opts: { approvalLimit?: number } = {}) {
+export async function createAdmin(permissions: Permissions = fullPermissions(), opts: { approvalLimit?: number; roleName?: string; region?: string } = {}) {
   const email = `staff${next()}-${run.toLowerCase()}@test.local`;
   const { rows } = await pool.query(
-    `INSERT INTO internal_users (name, email, password_hash, department, role_name, permissions, mfa_enabled, approval_limit)
-     VALUES ('Test Staff', $1, $2, 'Operations', 'Tester', $3, FALSE, $4) RETURNING id`,
-    [email, await bcrypt.hash(TEST_PASSWORD, 4), JSON.stringify(permissions), opts.approvalLimit ?? 10_000_000],
+    `INSERT INTO internal_users (name, email, password_hash, department, role_name, permissions, mfa_enabled, approval_limit, region)
+     VALUES ('Test Staff', $1, $2, 'Operations', $5, $3, FALSE, $4, $6) RETURNING id`,
+    [email, await bcrypt.hash(TEST_PASSWORD, 4), JSON.stringify(permissions), opts.approvalLimit ?? 10_000_000,
+      opts.roleName ?? 'Tester', opts.region ?? 'All India'],
   );
   const res = await api().post('/api/v1/auth/admin/login').send({ email, password: TEST_PASSWORD });
   if (res.status !== 200) throw new Error(`admin login failed: ${JSON.stringify(res.body)}`);

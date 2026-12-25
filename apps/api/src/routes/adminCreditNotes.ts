@@ -6,7 +6,7 @@ import { auditFromReq } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
 import { csvRow, money, toPaise } from '../lib/export.js';
 import { currentMonth, MONTH_RE, monthEnded, monthLabel } from '../lib/periods.js';
-import { dealerScope, regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
+import { dealerScope, isSuperAdmin, regionGuard, regionScope, requirePermission, type AdminUser } from '../middleware/auth.js';
 import { autoPostCreditNotes, cnPeriodLabel, cnSettings } from '../services/creditNotes.js';
 import { postLedger } from '../services/ledger.js';
 import { tallyXml } from '../services/tally.js';
@@ -19,7 +19,8 @@ const APPROVED_OR_LATER: CnStatus[] = ['approved', 'exported_to_tally', 'cn_issu
 /**
  * Daily Party CN workflow (one CN per dealer per day; a few older CNs are monthly). "submit" is the maker step
  * (Accounts verifies the scans), "approve" the checker step — done by a different person whose INR approval limit
- * covers the amount. Approving posts the CN on the dealer's party ledger straight away; in auto mode
+ * covers the amount; only a Super Admin may approve a CN they submitted themselves (the audit log marks it
+ * selfApproved). Approving posts the CN on the dealer's party ledger straight away; in auto mode
  * (cn_settings) finished days are approved and posted without a person (services/creditNotes.ts).
  */
 const ACTIONS = {
@@ -71,7 +72,7 @@ function blockers(cn: CnRow, action: ActionName, admin: AdminUser): string | nul
   if (action === 'dispute' && cn.postedAt) return 'Already posted on the party ledger — correct it with a ledger adjustment';
   if (action === 'approve') {
     const amount = cnAmount(cn);
-    if (cn.verifiedBy === admin.id) return 'Maker-checker: the person who submitted this CN cannot approve it';
+    if (cn.verifiedBy === admin.id && !isSuperAdmin(admin)) return 'Maker-checker: the person who submitted this CN cannot approve it';
     if (amount > admin.approval_limit) return `Amount exceeds your approval limit of ₹${admin.approval_limit.toLocaleString('en-IN')}`;
     if (amount < 0) return 'CN amount cannot be negative';
   }
@@ -369,7 +370,8 @@ async function runAction(req: Request, id: string, action: ActionName, reason?: 
     }
     await c.query(`UPDATE dealer_credit_notes SET ${sets.join(', ')} WHERE id = $1`, params);
     await auditFromReq(req, { action: `cn.${action}`, entityType: 'credit_note', entityId: id,
-      metadata: { from: cn.status, to, amount: cnAmount(cn), reason } }, c);
+      metadata: { from: cn.status, to, amount: cnAmount(cn), reason,
+        ...(action === 'approve' && cn.verifiedBy === req.admin!.id ? { selfApproved: true } : {}) } }, c);
   });
 }
 

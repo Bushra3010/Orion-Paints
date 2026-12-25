@@ -67,7 +67,7 @@ export function PostingControl({ settings, canChange, onChanged }: { settings: C
             <p>Posted CNs cannot be sent back — corrections then need a ledger adjustment.</p>
           </div>
         ) : (
-          <p>From now on a day’s CN posts to the dealer’s party ledger only after it is submitted for verification and approved by a different person within their approval limit. CNs already posted stay posted.</p>
+          <p>From now on a day’s CN posts to the dealer’s party ledger only after it is submitted for verification and approved by a different person within their approval limit (a Super Admin can also approve their own). CNs already posted stay posted.</p>
         )}
         onConfirm={save}
         onClose={() => setPending(null)}

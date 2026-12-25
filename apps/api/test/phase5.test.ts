@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../src/db.js';
+import { fullPermissions } from '../src/middleware/auth.js';
 import { PRODUCT_CATEGORIES } from '../src/routes/adminProducts.js';
 import { api, bearer, createAdmin, createBatch, createDealer, createPainter, createProduct, loginByOtp } from './helpers.js';
 
@@ -241,6 +242,35 @@ describe('daily party credit notes', () => {
     const xml = await as(admin.token).post('/api/v1/admin/credit-notes/tally-export', { from: ca.date, to: ca.date });
     expect(xml.text).toContain(`<DATE>${ca.date.replace(/-/g, '')}</DATE>`);
     expect(xml.text).toContain(ca.cn_number);
+  });
+
+  it('only a real Super Admin can approve a CN they submitted, within their limit, and the audit log marks it', async () => {
+    const bulk = (token: string, action: string, id: string) => as(token).post('/api/v1/admin/credit-notes/bulk-actions', { action, ids: [id] });
+    const { dealer } = await scansFor(2);
+    const cn = await yesterday(dealer.id);
+    const before = await credit(dealer.id);
+
+    // The role name alone (free text on the staff form) or a restricted region does not lift maker-checker.
+    const { audit: _audit, ...notFull } = fullPermissions();
+    const named = await createAdmin(notFull, { roleName: 'Super Admin' });
+    const regional = await createAdmin(fullPermissions(), { roleName: 'Super Admin', region: 'North' });
+    for (const who of [named, regional]) {
+      expect((await bulk(who.token, 'submit', cn.id)).body).toEqual({ done: 1, failed: [] });
+      expect((await bulk(who.token, 'approve', cn.id)).body.failed[0].reason).toMatch(/Maker-checker/);
+      expect((await bulk(who.token, 'send_back', cn.id)).body.done).toBe(1);
+    }
+
+    const lowLimit = await createAdmin(fullPermissions(), { roleName: 'Super Admin', approvalLimit: 100 });
+    await bulk(lowLimit.token, 'submit', cn.id);
+    expect((await bulk(lowLimit.token, 'approve', cn.id)).body.failed[0].reason).toMatch(/approval limit/);
+    await bulk(lowLimit.token, 'send_back', cn.id);
+
+    const superAdmin = await createAdmin(fullPermissions(), { roleName: 'Super Admin' });
+    await bulk(superAdmin.token, 'submit', cn.id);
+    expect((await bulk(superAdmin.token, 'approve', cn.id)).body).toEqual({ done: 1, failed: [] });
+    expect(await credit(dealer.id)).toBe(before + 300);
+    const log = await pool.query(`SELECT metadata FROM audit_logs WHERE entity_id = $1 AND action = 'cn.approve'`, [cn.id]);
+    expect(log.rows).toEqual([{ metadata: expect.objectContaining({ selfApproved: true, amount: 300 }) }]);
   });
 
   it('the dealer statement shows dues, credits this month and CNs awaiting posting', async () => {

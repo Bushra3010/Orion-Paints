@@ -26,7 +26,7 @@ npm test            # 65 API tests on a throwaway PostgreSQL 16 (races, CSV = Ta
 ```
 
 To pick the Super Admin password yourself, set `SEED_ADMIN_PASSWORD` in `apps/api/.env` before seeding. To try the
-credit-note maker-checker flow you need a second person: set `SEED_CHECKER_EMAIL` (and optionally
+credit-note maker-checker flow (only a Super Admin may approve a CN they submitted) you need a second person: set `SEED_CHECKER_EMAIL` (and optionally
 `SEED_CHECKER_PASSWORD`) and re-run `npm run seed` to create a Finance approver with a ₹50,000 limit.
 
 Config lives in `apps/api/.env` (copy of `.env.example`). In development the OTP is printed to the
