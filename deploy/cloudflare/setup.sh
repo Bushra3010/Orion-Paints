@@ -14,9 +14,12 @@ wr api whoami | grep -iE "logged in|account" | head -3
 echo "== Hyperdrive"
 HD_ID="$(wr api hyperdrive list 2>/dev/null | awk '/orion-db/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9a-f]{32}$/) print $i}' | head -1)"
 if [[ -z "$HD_ID" ]]; then
-  HD_ID="$(wr api hyperdrive create orion-db --connection-string="$SUPABASE_DB_URL" 2>&1 | grep -oE '[0-9a-f]{32}' | head -1)"
+  HD_ID="$(wr api hyperdrive create orion-db --connection-string="$SUPABASE_DB_URL" --caching-disabled 2>&1 | grep -oE '[0-9a-f]{32}' | head -1)"
 fi
 [[ -n "$HD_ID" ]] || { echo "Could not create or find the Hyperdrive config" >&2; exit 1; }
+# Hyperdrive caches SELECTs for 60 s by default and never clears them on a write, so a saved password, a disabled staff
+# account or an approved credit note would keep showing its old state. Every read here must be fresh.
+wr api hyperdrive update "$HD_ID" --caching-disabled >/dev/null
 sed -i.bak -E "s/\"id\": \"[^\"]*\"/\"id\": \"$HD_ID\"/" "$ROOT/apps/api/wrangler.jsonc" && rm -f "$ROOT/apps/api/wrangler.jsonc.bak"
 echo "Hyperdrive $HD_ID"
 
