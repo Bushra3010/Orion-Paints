@@ -11,6 +11,6 @@ curl -fsS "$API_URL/api/v1/health" >/dev/null && echo "API healthy at $API_URL"
 for app in admin app; do
   echo "== $app"
   sed -i.bak -E "s#\"ORION_API_URL\": \"[^\"]*\"#\"ORION_API_URL\": \"$API_URL/api/v1\"#" "$ROOT/apps/$app/wrangler.jsonc" && rm -f "$ROOT/apps/$app/wrangler.jsonc.bak"
-  (cd "$ROOT/apps/$app" && NEXT_PUBLIC_DEMO_MODE=true npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy) 2>&1 | grep -E "https://|Error|error" || true
+  (cd "$ROOT/apps/$app" && npx opennextjs-cloudflare build && npx opennextjs-cloudflare deploy) 2>&1 | grep -E "https://|Error|error" || true
 done
 echo "Deployed. URLs are listed above (orion-api, orion-hq, orion-app)."

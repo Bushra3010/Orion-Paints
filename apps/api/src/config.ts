@@ -37,7 +37,18 @@ export const config = {
   qrHmacSecret: secret('QR_HMAC_SECRET'),
   otpSecret: secret('OTP_SECRET'),
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:3001').split(',').map((s) => s.trim()),
+  /** console (prints the OTP; dev / demo only) or apitxt (real SMS through apitxt.com). */
   smsProvider: process.env.SMS_PROVIDER ?? 'console',
+  apitxt: {
+    url: 'https://apitxt.com/api/sendOTP',
+    authKey: process.env.APITXT_AUTH_KEY ?? '',
+    /** Optional own SMS template id from the apitxt dashboard; blank = apitxt's default OTP message. */
+    templateId: process.env.APITXT_OTP_TEMPLATE_ID ?? '',
+  },
+  /** OTPs may be returned to the screen only while no real SMS gateway is connected, and never in real production. */
+  get showOtp(): boolean {
+    return this.smsProvider === 'console' && (!this.isProd || this.demoMode);
+  },
   /** Business timezone for month boundaries (Credit Note months, expiry dates). */
   timezone: 'Asia/Kolkata',
   accessTokenTtl: { admin: '8h', mobile: '1h' } as const,

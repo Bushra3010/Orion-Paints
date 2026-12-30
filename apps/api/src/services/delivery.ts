@@ -3,7 +3,7 @@ import { config } from '../config.js';
 import { pool, withTransaction } from '../db.js';
 import { audit } from '../lib/audit.js';
 import { HttpError } from '../lib/errors.js';
-import { sendTextSms } from '../lib/sms.js';
+import { sendOtpSms } from '../lib/sms.js';
 import { orderEvent, type OrderActor } from './orders.js';
 
 /**
@@ -44,12 +44,12 @@ export async function sendDeliveryOtp(orderId: string, dealerId: string) {
      ON CONFLICT (order_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, attempts = 0, created_at = NOW()`,
     [orderId, hashOtp(orderId, otp), OTP_TTL_MIN],
   );
-  const sent = await sendTextSms(o.phone, `Orion Paints: OTP ${otp} to confirm you received order ${o.order_number}. Valid ${OTP_TTL_MIN} minutes.`);
+  await sendOtpSms(o.phone, otp);
   return {
     sentTo: `******${o.phone.slice(-4)}`,
-    smsSent: sent,
+    smsSent: true,
     expiresInSeconds: OTP_TTL_MIN * 60,
-    ...(config.isProd && !config.demoMode ? {} : { devOtp: otp }),
+    ...(config.showOtp ? { devOtp: otp } : {}),
   };
 }
 

@@ -79,8 +79,8 @@ authRouter.post('/otp/send', ipLimiter(30), async (req, res) => {
   res.json({
     sent: true,
     expiresInSeconds: config.otp.ttlMinutes * 60,
-    // Never present in production: lets the app and tests run before an SMS gateway is connected.
-    ...(config.isProd && !config.demoMode ? {} : { devOtp: otp }),
+    // Lets the app and tests run before an SMS gateway is connected; never present once one is.
+    ...(config.showOtp ? { devOtp: otp } : {}),
   });
 });
 

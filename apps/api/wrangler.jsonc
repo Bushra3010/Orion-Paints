@@ -8,8 +8,9 @@
   "observability": { "enabled": true },
   "vars": {
     "NODE_ENV": "production",
-    "DEMO_MODE": "true",
-    "SMS_PROVIDER": "console"
+    "DEMO_MODE": "false",
+    // Real OTP SMS; needs the APITXT_AUTH_KEY secret (wrangler secret put APITXT_AUTH_KEY)
+    "SMS_PROVIDER": "apitxt"
   },
   // Supabase Postgres through Hyperdrive. `id` is filled in by deploy/cloudflare/setup.sh.
   "hyperdrive": [
