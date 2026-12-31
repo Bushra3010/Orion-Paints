@@ -108,7 +108,7 @@ export default function NewBatchPage() {
               {product && (
                 <dl className="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 text-xs sm:grid-cols-3">
                   {[
-                    ['SKU code', product.sku], ['Pack size', product.packSize], ['MRP', formatINR(product.mrp, true)],
+                    ['SKU code', product.sku], ['Pack size', product.packSize], ['MRP', product.mrp > 0 ? formatINR(product.mrp, true) : '—'],
                     ['Dealer price', formatINR(product.dealerPrice, true)], ['Default cash', formatINR(product.defaultCashValue)], ['Default points', `${formatNum(product.defaultPointsValue)} Pts`],
                   ].map(([k, v]) => (
                     <div key={k}><dt className="text-slate-500">{k}</dt><dd className="mt-0.5 font-mono font-semibold text-ink">{v}</dd></div>

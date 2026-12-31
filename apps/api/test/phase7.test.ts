@@ -74,6 +74,17 @@ describe('product → base → pack SKU configuration', () => {
     expect(fam.variants.find((v) => v.packSize === '20 L')!.sku).toMatch(/-WB-20L$/);
   });
 
+  it('MRP is optional: the dealer price alone is enough, but an MRP that is given cannot be below it', async () => {
+    const post = (v: Record<string, unknown>) => as(admin.token).post('/api/v1/admin/products/families',
+      family({ baseApplicable: false, bases: [], variants: [{ size: 1, unit: 'L', dealerPrice: 195, ...v }] }));
+    const ok = await post({});
+    expect({ s: ok.status, b: ok.body }).toMatchObject({ s: 201 });
+    expect(ok.body.family.variants[0]).toMatchObject({ mrp: 0, dealerPrice: 195 });
+    const low = await post({ mrp: 100 });
+    expect(low.status).toBe(400);
+    expect(low.body.error.message).toMatch(/above MRP/);
+  });
+
   it('rejects packs outside the listed bases and bases on a no-base product', async () => {
     const bad = await as(admin.token).post('/api/v1/admin/products/families', family({ variants: [{ base: 'Pastel', size: 1, unit: 'L', mrp: 10, dealerPrice: 8 }] }));
     expect(bad.status).toBe(400);

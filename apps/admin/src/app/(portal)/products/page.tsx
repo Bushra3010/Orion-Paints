@@ -192,7 +192,7 @@ function SkuTable({ variants, showBase }: { variants: FamilyVariant[]; showBase:
             <td className={`${td} font-mono font-semibold`}>{v.sku}</td>
             {showBase && <td className={td}>{v.base ?? '—'}</td>}
             <td className={td}>{v.packSize.replace(/ L$/, ' LTR').replace(/ Kg$/, ' KG')}</td>
-            <td className={`${td} text-right font-mono`}>{formatINR(v.mrp)}</td>
+            <td className={`${td} text-right font-mono`}>{v.mrp > 0 ? formatINR(v.mrp) : '—'}</td>
             <td className={`${td} text-right font-mono`}>{formatINR(v.dealerPrice)}</td>
             <td className={`${td} text-right font-mono`}>{v.eligibleLoyalty ? `${formatINR(v.defaultCashValue)} · ${formatNum(v.defaultPointsValue)} pts` : 'No QR'}</td>
             <td className={td}><Badge tone={v.active ? 'ok' : 'neutral'}>{v.active ? 'active' : 'inactive'}</Badge></td>
@@ -236,7 +236,7 @@ function FamilyForm({ family, categories, units, onClose, onSaved }: {
         packs.push(p);
       }
       cells[`${v.base ?? NO_BASE}|${p.key}`] = {
-        on: v.active, mrp: String(v.mrp), dealerPrice: String(v.dealerPrice), cash: String(v.defaultCashValue), points: String(v.defaultPointsValue),
+        on: v.active, mrp: v.mrp > 0 ? String(v.mrp) : '', dealerPrice: String(v.dealerPrice), cash: String(v.defaultCashValue), points: String(v.defaultPointsValue),
         loyalty: v.eligibleLoyalty, sku: v.sku, used: v.used,
       };
     }
@@ -275,12 +275,12 @@ function FamilyForm({ family, categories, units, onClose, onSaved }: {
   /** Copies the first available row's prices into every other available row that has none yet. */
   function fillDown() {
     const all = rowsBases.flatMap((b) => packs.map((p) => ({ b, p, c: cellOf(b, p) })));
-    const src = all.find((x) => x.c.on && x.c.mrp && x.c.dealerPrice);
+    const src = all.find((x) => x.c.on && x.c.dealerPrice);
     if (!src) return;
     setCells((c) => {
       const next = { ...c };
       for (const x of all) {
-        if (!x.c.on || x.c.mrp) continue;
+        if (!x.c.on || x.c.dealerPrice) continue;
         next[`${x.b}|${x.p.key}`] = { ...x.c, mrp: src.c.mrp, dealerPrice: src.c.dealerPrice, cash: src.c.cash, points: src.c.points, loyalty: src.c.loyalty };
       }
       return next;
@@ -301,11 +301,11 @@ function FamilyForm({ family, categories, units, onClose, onSaved }: {
       for (const p of packs) {
         const c = cellOf(b, p);
         if (!c.on) continue;
-        const mrp = Number(c.mrp);
+        const mrp = Number(c.mrp) || 0; // optional; 0 = not set
         const dealerPrice = Number(c.dealerPrice);
         const label = `${b ? `${b} · ` : ''}${p.size} ${unitLabel(packUnit(p))}`;
-        if (!(mrp > 0) || !(dealerPrice > 0)) return setError(`Enter MRP and dealer price for ${label}.`);
-        if (dealerPrice > mrp) return setError(`Dealer price is above MRP for ${label}.`);
+        if (!(dealerPrice > 0)) return setError(`Enter the dealer price for ${label}.`);
+        if (mrp > 0 && dealerPrice > mrp) return setError(`Dealer price is above MRP for ${label}.`);
         variants.push({
           base: b || null, size: Number(p.size), unit: packUnit(p), mrp, dealerPrice, defaultCashValue: Number(c.cash) || 0,
           defaultPointsValue: Math.round(Number(c.points) || 0), eligibleLoyalty: c.loyalty, active: true,
@@ -426,7 +426,7 @@ function FamilyForm({ family, categories, units, onClose, onSaved }: {
                 <thead className="bg-slate-50">
                   <tr>
                     {baseApplicable && <th className={th}>Base</th>}<th className={th}>Pack</th><th className={th}>Available</th>
-                    <th className={`${th} text-right`}>MRP ₹</th><th className={`${th} text-right`}>Dealer ₹</th>
+                    <th className={`${th} text-right`}>MRP ₹ (optional)</th><th className={`${th} text-right`}>Dealer ₹</th>
                     <th className={`${th} text-right`}>Coupon ₹</th><th className={`${th} text-right`}>Points</th><th className={th}>QR</th><th className={th}>SKU</th>
                   </tr>
                 </thead>

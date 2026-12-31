@@ -230,7 +230,7 @@ function OrderBuilder({ families, cart, onAdd }: { families: Family[]; cart: Car
           {v ? `Add · ${inr(v.dealerPrice * qty)}` : 'Add to order'}
         </Button>
       </div>
-      {v && <p className="text-xs text-slate-500">MRP {inr(v.mrp)} · dealer price {inr(v.dealerPrice)} per pack{cart[v.id] ? ` · ${cart[v.id]} already in this order` : ''}</p>}
+      {v && <p className="text-xs text-slate-500">{v.mrp > 0 ? `MRP ${inr(v.mrp)} · d` : 'D'}ealer price {inr(v.dealerPrice)} per pack{cart[v.id] ? ` · ${cart[v.id]} already in this order` : ''}</p>}
     </section>
   );
 }

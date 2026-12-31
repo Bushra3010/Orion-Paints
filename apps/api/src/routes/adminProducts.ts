@@ -33,6 +33,8 @@ const unitSchema = z.string().trim().min(1).max(12).regex(/^[A-Za-z][A-Za-z.]*$/
   .transform((u) => { const k = u.replace(/\./g, '').toUpperCase(); return UNIT_ALIASES[k] ?? k; });
 
 const money = z.number().nonnegative().max(9_999_999).multipleOf(0.01);
+/** MRP is optional: Orion sells on the dealer price list. 0 = not set, and it is then not shown anywhere. */
+const mrpSchema = money.default(0);
 const productSchema = z.object({
   sku: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9-]+$/, 'Letters, digits and hyphens only').toUpperCase(),
   name: z.string().trim().min(2).max(180),
@@ -40,7 +42,7 @@ const productSchema = z.object({
   packSize: z.string().trim().min(1).max(40),
   unit: unitSchema,
   packVolumeLitres: z.number().positive().max(999_999),
-  mrp: money,
+  mrp: mrpSchema,
   dealerPrice: money,
   defaultCashValue: money,
   defaultPointsValue: z.number().int().nonnegative().max(1_000_000),
@@ -96,7 +98,7 @@ adminProductsRouter.get('/', requirePermission('products', 'view'), async (req, 
 
 adminProductsRouter.post('/', requirePermission('products', 'edit'), async (req, res) => {
   const body = productSchema.parse(req.body);
-  if (body.dealerPrice > body.mrp) throw new HttpError(400, 'validation_error', 'Dealer price cannot exceed MRP');
+  if (body.mrp > 0 && body.dealerPrice > body.mrp) throw new HttpError(400, 'validation_error', 'Dealer price cannot exceed MRP');
   const keys = Object.keys(COLUMNS) as (keyof typeof COLUMNS)[];
   // A single SKU joins the product of the same name and category, or starts a new one (no bases).
   const rows = await withTransaction(async (c) => {
@@ -165,7 +167,7 @@ const variantSchema = z.object({
   base: z.string().trim().min(1).max(60).nullable().default(null),
   size: z.number().positive().max(100_000),
   unit: unitSchema,
-  mrp: money,
+  mrp: mrpSchema,
   dealerPrice: money,
   defaultCashValue: money.default(0),
   defaultPointsValue: z.number().int().nonnegative().max(1_000_000).default(0),
@@ -212,7 +214,7 @@ function validateFamily(f: FamilyInput) {
     const k = packKey(v.base, label);
     if (seen.has(k)) throw new HttpError(400, 'validation_error', `variants: ${v.base ? `${v.base} · ` : ''}${label} is listed twice`);
     seen.add(k);
-    if (v.dealerPrice > v.mrp) throw new HttpError(400, 'validation_error', `variants: Dealer price is above MRP for ${v.base ? `${v.base} · ` : ''}${label}`);
+    if (v.mrp > 0 && v.dealerPrice > v.mrp) throw new HttpError(400, 'validation_error', `variants: Dealer price is above MRP for ${v.base ? `${v.base} · ` : ''}${label}`);
   }
   // Bases are stored with the spelling HQ used in the list.
   const canon = new Map(bases.map((b) => [b.toLowerCase(), b]));
