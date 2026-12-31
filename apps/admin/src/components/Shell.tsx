@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
@@ -7,6 +8,7 @@ import { useCan, useStaff, type Module } from './session';
 import { Toaster } from './ui';
 import { Icon, type IconName } from './icons';
 import { NotificationBell } from './Notifications';
+import logoMark from '@/assets/logo-mark.webp';
 
 const NAV: { href: string; label: string; icon: IconName; modules?: Module[]; salesmanOnly?: boolean }[] = [
   { href: '/field', label: 'My Field Desk', icon: 'store', salesmanOnly: true },
@@ -33,7 +35,7 @@ const NAV: { href: string; label: string; icon: IconName; modules?: Module[]; sa
 export function Logo({ light }: { light?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div aria-hidden className="grid h-8 w-8 place-items-center rounded-lg bg-brand font-black text-navy shadow-[0_4px_12px_-4px_rgb(255_106_0/0.7)]">O</div>
+      <Image src={logoMark} alt="" unoptimized className="h-9 w-9 shrink-0" />
       <div className="leading-tight">
         <div className={`font-extrabold tracking-tight ${light ? 'text-white' : 'text-navy'}`}>Orion Paints</div>
         <div className={`text-[10px] font-bold uppercase tracking-[0.14em] ${light ? 'text-mango' : 'text-orange-ink'}`}>HQ Admin</div>

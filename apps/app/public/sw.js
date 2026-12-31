@@ -4,12 +4,12 @@
  *  - page navigations: network-first, falling back to the offline page
  *  - /bff/* (all API calls, tokens, uploads): never cached, never intercepted
  */
-const VERSION = 'orion-v1';
+const VERSION = 'orion-v2';
 const STATIC = `${VERSION}-static`;
 const OFFLINE_URL = '/offline';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(STATIC).then((c) => c.addAll([OFFLINE_URL, '/icons/192', '/icons/512'])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(STATIC).then((c) => c.addAll([OFFLINE_URL, '/icons/192.png', '/icons/512.png'])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

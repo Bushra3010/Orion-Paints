@@ -1,8 +1,10 @@
 'use client';
 
+import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Field, Input } from '@/components/ui';
+import logoMark from '@/assets/logo-mark.webp';
 
 /** Public UI demo build: no real accounts; any sign-in opens the demo HQ admin (sample data only). */
 const DEMO = process.env.NEXT_PUBLIC_DEMO_STATIC === 'true';
@@ -48,7 +50,7 @@ export function LoginForm() {
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-4">
       <div className="mb-6 lg:hidden">
-        <div aria-hidden className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-black text-navy">O</div>
+        <Image src={logoMark} alt="" unoptimized className="h-12 w-12 shrink-0" />
       </div>
       <div>
         <h2 className="text-2xl font-extrabold tracking-tight text-navy">Sign in</h2>

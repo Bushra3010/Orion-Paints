@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   applicationName: 'Orion Paints',
   appleWebApp: { capable: true, title: 'Orion Paints', statusBarStyle: 'black-translucent' },
   robots: { index: false, follow: false },
-  icons: { apple: '/icons/apple-180' },
+  icons: { apple: '/icons/apple-180.png' },
 };
 
 export const viewport: Viewport = {

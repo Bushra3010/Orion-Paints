@@ -1,10 +1,12 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button, Field, Input } from '@/components/ui';
 import { deviceId } from '@/lib/api';
 import { useT } from '@/lib/i18n';
+import logoLight from '@/assets/logo-light.webp';
 
 const clean = (s: string) => s.replace(/[\s-]/g, '').replace(/^(\+91|91|0)(?=\d{10}$)/, '');
 
@@ -93,12 +95,9 @@ export default function LoginPage() {
       <div aria-hidden className="pointer-events-none absolute -left-24 top-1/2 h-72 w-72 rounded-full bg-mango/15 blur-3xl" />
       <div aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-brand" />
       <div className="relative mx-auto flex w-full max-w-md flex-col">
-        <div className="mb-8 flex items-center gap-3">
-          <div aria-hidden className="grid h-12 w-12 place-items-center rounded-2xl bg-brand text-xl font-black text-navy shadow-[0_10px_24px_-8px_rgb(255_106_0/0.8)]">O</div>
-          <div>
-            <div className="text-xl font-black leading-tight tracking-tight">Orion Paints</div>
-            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-mango">Painter · Dealer</div>
-          </div>
+        <div className="mb-8">
+          <Image src={logoLight} alt="Orion Paints" unoptimized priority className="h-auto w-48" />
+          <div className="mt-3 text-[11px] font-bold uppercase tracking-[0.18em] text-mango">Painter · Dealer</div>
         </div>
 
         <h1 className="text-3xl font-black tracking-tight">{t('login.title')}</h1>

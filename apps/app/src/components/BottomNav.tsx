@@ -1,12 +1,14 @@
+import Image from 'next/image';
 import Link from 'next/link';
+import logoMark from '@/assets/logo-mark.webp';
 import { Icon, type IconName } from './icons';
 
 export interface NavItem { href: string; label: string; icon: IconName; featured?: boolean }
 
 /** Brand mark used in the painter and dealer headers. */
-export function BrandMark({ className = 'h-9 w-9 text-base' }: { className?: string }) {
+export function BrandMark({ className = 'h-10 w-10' }: { className?: string }) {
   return (
-    <span aria-hidden className={`grid shrink-0 place-items-center rounded-xl bg-brand font-black text-navy shadow-[0_6px_16px_-6px_rgb(255_106_0/0.8)] ${className}`}>O</span>
+    <Image src={logoMark} alt="" unoptimized className={`shrink-0 ${className}`} />
   );
 }
 

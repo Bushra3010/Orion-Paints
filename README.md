@@ -152,7 +152,7 @@ dealers are stored privately and shown only to staff with `painters.approve`.
 
 ### Play Store release (TWA)
 
-The app is an installable PWA (manifest, PNG icons at `/icons/*`, service worker that never caches `/bff`, offline
+The app is an installable PWA (manifest, PNG icons in `public/icons`, service worker that never caches `/bff`, offline
 page). `apps/app/twa/twa-manifest.json` is the Bubblewrap config (package `in.orionpaints.app`, host
 `app.orionpaints.in`). On a machine with Node 20 and a JDK:
 

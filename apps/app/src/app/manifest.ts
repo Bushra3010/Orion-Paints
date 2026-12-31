@@ -15,14 +15,14 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: '/',
     categories: ['business', 'productivity'],
     icons: [
-      { src: '/icons/192', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icons/512', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/icons/maskable-512', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: '/icons/192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icons/512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/icon.png', sizes: '96x96', type: 'image/png', purpose: 'any' },
     ],
     shortcuts: [
-      { name: 'Scan coupon', short_name: 'Scan', url: '/dealer/scan', icons: [{ src: '/icons/192', sizes: '192x192' }] },
-      { name: 'Life Store', short_name: 'Store', url: '/store', icons: [{ src: '/icons/192', sizes: '192x192' }] },
+      { name: 'Scan coupon', short_name: 'Scan', url: '/dealer/scan', icons: [{ src: '/icons/192.png', sizes: '192x192' }] },
+      { name: 'Life Store', short_name: 'Store', url: '/store', icons: [{ src: '/icons/192.png', sizes: '192x192' }] },
     ],
   };
 }

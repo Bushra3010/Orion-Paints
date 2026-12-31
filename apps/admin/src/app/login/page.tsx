@@ -1,4 +1,6 @@
+import Image from 'next/image';
 import { Suspense } from 'react';
+import logoLight from '@/assets/logo-light.webp';
 import { LoginForm } from './LoginForm';
 
 export default function LoginPage() {
@@ -6,10 +8,7 @@ export default function LoginPage() {
     <div className="grid min-h-screen lg:grid-cols-[1fr_480px]">
       <div className="relative hidden overflow-hidden bg-navy p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-brand" />
-        <div className="flex items-center gap-3">
-          <div aria-hidden className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-lg font-black text-navy shadow-[0_8px_20px_-8px_rgb(255_106_0/0.8)]">O</div>
-          <span className="text-lg font-extrabold tracking-tight">Orion Paints</span>
-        </div>
+        <Image src={logoLight} alt="Orion Paints" unoptimized className="relative h-auto w-56" />
         <div className="max-w-md">
           <h1 className="text-4xl font-black leading-tight tracking-tight">Loyalty &amp; Supply Chain<br /><span className="bg-brand bg-clip-text text-transparent">HQ Control Centre</span></h1>
           <div aria-hidden className="mt-4 h-1 w-14 rounded-full bg-brand" />

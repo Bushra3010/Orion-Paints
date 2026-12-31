@@ -14,15 +14,15 @@
   "backgroundColor": "#0A192F",
   "enableNotifications": false,
   "startUrl": "/",
-  "iconUrl": "https://app.orionpaints.in/icons/512",
-  "maskableIconUrl": "https://app.orionpaints.in/icons/maskable-512",
+  "iconUrl": "https://app.orionpaints.in/icons/512.png",
+  "maskableIconUrl": "https://app.orionpaints.in/icons/maskable-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": { "path": "./android.keystore", "alias": "orion" },
   "appVersionName": "1.0.0",
   "appVersionCode": 1,
   "shortcuts": [
-    { "name": "Scan coupon", "shortName": "Scan", "url": "https://app.orionpaints.in/dealer/scan", "chosenIconUrl": "https://app.orionpaints.in/icons/192" },
-    { "name": "Life Store", "shortName": "Store", "url": "https://app.orionpaints.in/store", "chosenIconUrl": "https://app.orionpaints.in/icons/192" }
+    { "name": "Scan coupon", "shortName": "Scan", "url": "https://app.orionpaints.in/dealer/scan", "chosenIconUrl": "https://app.orionpaints.in/icons/192.png" },
+    { "name": "Life Store", "shortName": "Store", "url": "https://app.orionpaints.in/store", "chosenIconUrl": "https://app.orionpaints.in/icons/192.png" }
   ],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://app.orionpaints.in/manifest.webmanifest",

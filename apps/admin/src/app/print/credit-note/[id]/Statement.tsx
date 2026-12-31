@@ -1,11 +1,13 @@
 'use client';
 
+import Image from 'next/image';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { Scan } from '@/app/(portal)/credit-notes/CnDetail';
 import { api } from '@/lib/api';
 import { formatDateTime, formatINR, monthName } from '@/lib/format';
 import type { CreditNote } from '@/lib/types';
+import logoDark from '@/assets/logo-dark.webp';
 
 const APPROVED = ['approved', 'exported_to_tally', 'cn_issued', 'reconciled', 'closed'];
 
@@ -33,8 +35,8 @@ export function Statement() {
       <article className="mx-auto w-[210mm] bg-white p-[12mm] text-[10pt] text-ink shadow print:w-auto print:p-0 print:shadow-none">
         <header className="flex items-start justify-between border-b-2 border-navy pb-3">
           <div>
-            <div className="text-xl font-black text-navy">ORION PAINTS</div>
-            <div className="text-[8pt] text-slate-500">Head Office · Accounts Department</div>
+            <Image src={logoDark} alt="Orion Paints" unoptimized loading="eager" className="h-auto w-[36mm]" />
+            <div className="mt-1 text-[8pt] text-slate-500">Head Office · Accounts Department</div>
           </div>
           <div className="text-right">
             <div className="text-base font-bold text-navy">PARTY CREDIT NOTE STATEMENT</div>
